@@ -226,4 +226,4 @@ Cloudy 由 **nya-owo** 开发并维护，同时借助 AI 编程助手 **Claude**
 
 ## 许可证
 
-[AGPL-3.0](LICENSE)
+本项目基于 Cloudy（© nya，AGPL-3.0）修改，上游代码及衍生代码继续遵循 [AGPL-3.0](LICENSE)。作者 xiao-czi 独立新增的修改与文档，在不违反上游 AGPL-3.0 的范围内，同时附加 [MITNC-1.1](LICENSE-MITNC-1.1) 声明；使用、分发或再发布本项目时请同时遵守这两份协议中的适用条款。MITNC-1.1 是源码可见协议，不是 OSI 开源许可，且与 AGPL 存在不兼容之处，因此整体仍以 AGPL-3.0 为法律许可基础。

@@ -4,6 +4,7 @@
 
 - 内存优化扩展到 macOS 和 Linux：这两个平台不再只能靠 GC 盲收，现在会读取实际常驻内存（Linux 读 `/proc/self/statm`，macOS 用 `proc_pidinfo`），空闲时超过 105 MB 就触发 Go 内存回收并释放暂时不用的缓存；每 15 秒检查一次，避免频繁回收造成卡顿
 - Windows 继续沿用原来的工作集修剪策略（105 MB 以上温和裁到 76 MB 左右，200 MB 以上先降到 150 MB 再降），启动前 10 秒仍放宽 GC、不做回收
+- 许可证：上游代码继续遵循 AGPL-3.0；作者新增部分附加 MITNC-1.1 声明，详见 `LICENSE-MITNC-1.1` 与 README
 
 ## 2.1.1
 
