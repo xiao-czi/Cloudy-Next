@@ -99,8 +99,9 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
+          slug="$(jq -r .slug mygo.json)"
           for arch in amd64 arm64; do
-            from="cloudy-setup-${version}-${arch}.exe"
+            from="${slug}-setup-${version}-${arch}.exe"
             to="Cloudy-${version}-${arch}-windows-setup.exe"
             url="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets \
               -q ".assets[] | select(.name == \"$from\") | .apiUrl")"
