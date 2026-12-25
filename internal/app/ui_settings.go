@@ -23,7 +23,9 @@ const (
 	settingsAppearance
 	settingsHome
 	settingsStorage
+	settingsShortcuts
 	settingsSystem
+	settingsPlugins
 	settingsAbout
 	settingsCategoryCount
 )
@@ -43,8 +45,10 @@ var settingsCategories = [...]struct {
 	{"外观", true, iconSun},
 	{"首页与侧栏", false, iconHome},
 	{"下载与缓存", true, iconDownload},
-	{"快捷键与窗口", false, iconKeyboard},
-	{"关于", true, iconInfo},
+	{"快捷键", false, iconKeyboard},
+	{"系统", false, iconMonitor},
+	{"插件", true, iconPuzzle},
+	{"关于", false, iconInfo},
 }
 
 var (
@@ -52,6 +56,7 @@ var (
 	iconKeyboard = strokeIcon(`<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/>`)
 	iconExternal = strokeIcon(`<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>`)
 	iconWarn     = strokeIcon(`<path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.5h.01"/>`)
+	iconPuzzle   = strokeIcon(`<path d="M9 4.5a2 2 0 0 1 4 0V6h3.5a1.5 1.5 0 0 1 1.5 1.5V11h-1.5a2 2 0 0 0 0 4H18v3.5a1.5 1.5 0 0 1-1.5 1.5H13v-1.5a2 2 0 0 0-4 0V20H5.5A1.5 1.5 0 0 1 4 18.5V15h1.5a2 2 0 0 0 0-4H4V7.5A1.5 1.5 0 0 1 5.5 6H9z"/>`)
 )
 
 // warnColor is the color of a word of caution under a setting.
@@ -64,6 +69,7 @@ var dangerColor = ui.Hex("#e5484d")
 // the app to show through: a window of its own would have nothing under it.
 func (a *app) openSettings() {
 	a.closePrivateMessages()
+	a.scanPlugins()
 	a.measureCache()
 	a.measureOtherCache()
 	a.dl.pathDraft = a.downloadFolder()
@@ -82,6 +88,7 @@ func (a *app) openSettingsAt(category settingsCategory) {
 // changed applies the settings everywhere and keeps them.
 func (a *app) changed() {
 	a.settings.save()
+	a.syncSmartMix()
 	// Every window, the floating ones too, from their next frame.
 	ui.SetIgnoreReduceMotion(a.settings.IgnoreSystemMotion)
 	if a.win != nil {
@@ -798,8 +805,12 @@ func (a *app) settingsPage(k *settingsKit, category settingsCategory) {
 		a.settingsHomePage(k)
 	case settingsStorage:
 		a.settingsStoragePage(k)
+	case settingsShortcuts:
+		a.settingsShortcutsPage(k)
 	case settingsSystem:
 		a.settingsSystemPage(k)
+	case settingsPlugins:
+		a.settingsPluginsPage(k)
 	case settingsAbout:
 		a.settingsAboutPage(k)
 	}
@@ -864,67 +875,27 @@ func (a *app) scrobbleRow(k *settingsKit) {
 }
 
 func (a *app) settingsPlaybackPage(k *settingsKit) {
-	c, s := k.c, &a.settings
-	k.group("音质与声音", func() {
-		k.rowOf(settingRow{label: "播放音质", desc: "无损、Hi-Res 与高清臻音需要黑胶 VIP，臻音全景声、杜比全景声与超清母带需要黑胶 SVIP，切换后立即生效",
-			tip: "会员不够、或这首歌没有该音质时，播放所能播放的最高音质"}, func() {
-			labels := make([]string, len(qualityLevels))
-			chosen := qualityLevels[2].label
-			for i, q := range qualityLevels {
-				labels[i] = q.label
-				if q.level == s.Quality {
-					chosen = q.label
-				}
-			}
-			k.choose("quality", "播放音质", chosen, labels, func(i int) {
-				if why := a.levelLocked(qualityLevels[i].level); why != "" {
-					a.toast = why
-					return
-				}
-				a.setQuality(qualityLevels[i].level)
-			})
-		})
-		k.row("音量均衡", "按网易云测得的响度调整音量，让每首歌听起来一样响", func() {
-			k.toggle("normalize", "音量均衡", &s.Normalize, false, func() { a.pl.SetVolume(a.volume) })
-		})
-		k.row("淡入淡出", "每首歌快结束时渐渐变轻，下一首渐渐响起，两首歌衔接在一起", func() {
-			k.toggle("crossfade", "淡入淡出", &s.Crossfade, false, nil)
-		})
-		if s.Crossfade {
-			k.row("淡入淡出时长", "两首歌重叠的时间", func() {
-				labels := make([]string, len(crossfadeChoices))
-				chosen := ""
-				for i, n := range crossfadeChoices {
-					labels[i] = fmt.Sprintf("%d 秒", n)
-					if n == a.crossfadeSec() {
-						chosen = labels[i]
-					}
-				}
-				k.choose("crossfade-sec", "淡入淡出时长", chosen, labels, func(i int) {
-					s.CrossfadeSec = crossfadeChoices[i]
-					a.changed()
-				})
-			})
+	s := &a.settings
+	if !k.probe && !k.searching {
+		a.playbackHero(k)
+		tab := a.settingsView.soundTab
+		if tab < 0 || tab > 4 {
+			tab = 0
 		}
-		// On, the preset is the row's value; off, what it is, its tooltip.
-		effectsRow, desc := k.row, "均衡器与预设音效，对所有歌曲生效"
-		if s.Effects.On {
-			effectsRow, desc = k.stateRow, a.presetLabel()
-		}
-		effectsRow("音效", desc, func() {
-			if settingSwitch(c.Key("effects-on"), &s.Effects.On).Label("开启音效").Changed() {
-				a.effectsChanged()
-			}
+		a.soundPane(k, tab)
+	} else {
+		k.group("音质与声音", func() {
+			a.qualityChooseRow(k)
+			a.normalizeSetting(k)
+			k.block("音量均衡 民谣 摇滚 钢琴 电子", func() { a.normalizeWaves(k) })
+			a.effectsSetting(k)
+			a.outputAndExclusive(k)
 		})
-		k.sub("均衡器与预设", "", true, func() {
-			if b := k.button("effects-open", "调节…", nil, false, false); b.Clicked() {
-				a.growFrom("effects", b, 14)
-				a.openEffects()
-			}
+		k.group("歌曲过渡", func() {
+			k.block("歌曲过渡 关闭 淡入淡出 智能混音", func() { a.transitionCards(k) })
+			a.transitionDurationRow(k)
 		})
-		a.outputRow(c, k.row)
-		a.exclusiveRow(k)
-	})
+	}
 	k.group("播放方式", func() {
 		k.row("单击歌曲时", "替换列表：播放这首歌所在的整个列表；插播：这首歌插到正在播放的歌后面马上播放，原来的列表不变。搜索结果里的歌总是插播，页头的「播放全部」总是替换列表", func() {
 			i := int(b2f(s.ClickAdds))
@@ -939,15 +910,125 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 		if a.sleep.minutes != 0 || !a.sleep.at.IsZero() {
 			sleepRow = k.stateRow
 		}
-		a.sleepRow(c, sleepRow)
-		a.podcastSpeedRow(c, k.row)
+		a.sleepRow(k.c, sleepRow)
 		k.row("标出副歌", "在进度条上用浅色标出副歌，鼠标停在上面显示时间。网易云没有标的歌，按歌词里重复的段落推测", func() {
 			k.toggle("chorus-marks", "在进度条上标出副歌", &s.ChorusMarks, false, nil)
 		})
 	})
-	if a.captionsShown() {
-		k.group("播客字幕", func() { a.captionSettings(k) })
+	k.group("播客", func() {
+		a.podcastSpeedRow(k.c, k.row)
+		if a.captionsShown() {
+			a.captionSettings(k)
+		}
+	})
+}
+
+// qualityChooseRow is the dropdown form of the quality setting, shown while
+// searching and on systems without the picture strip.
+func (a *app) qualityChooseRow(k *settingsKit) {
+	s := &a.settings
+	k.rowOf(settingRow{label: "播放音质", desc: "无损、Hi-Res 与高清臻音需要黑胶 VIP，臻音全景声、杜比全景声与超清母带需要黑胶 SVIP，切换后立即生效",
+		tip: "会员不够、或这首歌没有该音质时，播放所能播放的最高音质"}, func() {
+		labels := make([]string, len(qualityLevels))
+		chosen := qualityLevels[2].label
+		for i, q := range qualityLevels {
+			labels[i] = q.label
+			if q.level == s.Quality {
+				chosen = q.label
+			}
+		}
+		k.choose("quality", "播放音质", chosen, labels, func(i int) {
+			if why := a.levelLocked(qualityLevels[i].level); why != "" {
+				a.toast = why
+				return
+			}
+			a.setQuality(qualityLevels[i].level)
+		})
+	})
+}
+
+func (a *app) normalizeSetting(k *settingsKit) {
+	s := &a.settings
+	k.row("音量均衡", "按网易云测得的响度调整音量，让每首歌听起来一样响", func() {
+		k.toggle("normalize", "音量均衡", &s.Normalize, false, func() { a.pl.SetVolume(a.volume) })
+	})
+}
+
+func (a *app) effectsSetting(k *settingsKit) {
+	c, s := k.c, &a.settings
+	// On, the preset is the row's value; off, what it is, its tooltip.
+	effectsRow, desc := k.row, "均衡器与预设音效，对所有歌曲生效"
+	if s.Effects.On {
+		effectsRow, desc = k.stateRow, a.presetLabel()
 	}
+	effectsRow("音效", desc, func() {
+		if settingSwitch(c.Key("effects-on"), &s.Effects.On).Label("开启音效").Changed() {
+			a.effectsChanged()
+		}
+	})
+	k.sub("均衡器与预设", "预设音效和均衡器", true, func() {
+		if b := k.button("effects-open", "调节…", nil, false, false); b.Clicked() {
+			a.growFrom("effects", b, 14)
+			a.openEffects()
+		}
+	})
+}
+
+func (a *app) outputAndExclusive(k *settingsKit) {
+	a.outputRow(k.c, k.row)
+	a.exclusiveRow(k)
+}
+
+func (a *app) transitionDurationRow(k *settingsKit) {
+	s := &a.settings
+	k.sub("过渡时长", "淡入淡出或智能混音时两首歌重叠的时间；歌很短时会缩短，不超过一首的四分之一", s.Crossfade, func() {
+		labels := make([]string, len(crossfadeChoices))
+		chosen := fmt.Sprintf("%d 秒", a.crossfadeSec())
+		for i, n := range crossfadeChoices {
+			labels[i] = fmt.Sprintf("%d 秒", n)
+			if n == a.crossfadeSec() {
+				chosen = labels[i]
+			}
+		}
+		k.choose("crossfade-sec", "过渡时长", chosen, labels, func(i int) {
+			s.CrossfadeSec = crossfadeChoices[i]
+			a.changed()
+		})
+	})
+}
+
+// soundPane is what the node picked in the sound strip shows: one section
+// at a time, each with its own small rows.
+func (a *app) soundPane(k *settingsKit, tab int) {
+	s := &a.settings
+	switch tab {
+	case 0:
+		k.group("播放音质", func() {
+			k.block("播放音质 标准 较高 极高 无损 Hi-Res 高清臻音 臻音全景声 杜比全景声 超清母带", func() {
+				a.qualityLadder(k)
+			})
+		})
+	case 1:
+		k.group("音量均衡", func() {
+			a.normalizeSetting(k)
+			k.block("音量均衡 民谣 摇滚 钢琴 电子", func() { a.normalizeWaves(k) })
+		})
+	case 2:
+		k.group("音效", func() { a.effectsSetting(k) })
+	case 3:
+		k.group("歌曲过渡", func() {
+			k.block("歌曲过渡 关闭 淡入淡出 智能混音", func() { a.transitionCards(k) })
+			if s.Crossfade && s.Transition == "smart" {
+				k.sub("混音模型", "内置简易节拍模型：实时分析两首歌的速度和拍点，把过渡时长对齐到整拍；不用下载模型，也不额外占内存", true, func() {
+					ui.Text(k.c, "简易（内置）").FontSize(13).TextColor(k.ink.muted).SingleLine()
+				})
+			}
+			a.transitionDurationRow(k)
+		})
+	default:
+		k.group("输出设备", func() { a.outputAndExclusive(k) })
+	}
+	_ = s
 }
 
 // scaleChoices are sizes of lyrics, from small to large, in tenths.
@@ -1083,7 +1164,13 @@ func (a *app) accentSwatch(c *ui.Context, ink paneInk, label string, on bool, fi
 
 func (a *app) settingsStoragePage(k *settingsKit) {
 	s := &a.settings
+	if !k.probe && !k.searching {
+		a.cacheShelves(k)
+	}
 	k.group("下载", func() {
+		if !k.probe && !k.searching {
+			a.pathChips(k)
+		}
 		k.row("下载音质", "可以和播放音质不同；无损、Hi-Res 与超清母带占用的空间大得多", func() {
 			labels := make([]string, len(downloadLevels))
 			chosen := downloadLevels[0].label
@@ -1161,41 +1248,43 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 		}
 	})
 	k.group("缓存", func() {
-		k.cacheMeter("song-cache", "歌曲", a.cacheUsed, s.CacheMB, k.a.pal.accent, a.clearCache)
-		if a.art.disk != nil {
-			k.cacheMeter("other-cache", "图片", a.otherUsed, s.OtherCacheMB, k.ink.muted, a.clearOtherCache)
-		}
-		k.row("歌曲缓存上限", "听过的歌保存在本机，再听不用等也不耗流量；满了先删最久没听的，下载的歌不算在里面", func() {
-			labels := make([]string, len(cacheLimits))
-			chosen := cacheLimits[2].label
-			for i, l := range cacheLimits {
-				labels[i] = l.label
-				if l.mb == s.CacheMB {
-					chosen = l.label
-				}
+		if k.probe || k.searching {
+			k.cacheMeter("song-cache", "歌曲", a.cacheUsed, s.CacheMB, k.a.pal.accent, a.clearCache)
+			if a.art.disk != nil {
+				k.cacheMeter("other-cache", "图片", a.otherUsed, s.OtherCacheMB, k.ink.muted, a.clearOtherCache)
 			}
-			k.choose("cache", "歌曲缓存上限", chosen, labels, func(i int) {
-				s.CacheMB = cacheLimits[i].mb
-				a.changed()
-				a.applyCacheLimit()
-			})
-		})
-		if a.art.disk != nil {
-			k.row("图片缓存上限", "专辑封面、头像等图片保存在本机，翻页和下次启动时不用重新下载", func() {
-				labels := make([]string, len(otherCacheLimits))
-				chosen := otherCacheLimits[2].label
-				for i, l := range otherCacheLimits {
+			k.row("歌曲缓存上限", "听过的歌保存在本机，再听不用等也不耗流量；满了先删最久没听的，下载的歌不算在里面", func() {
+				labels := make([]string, len(cacheLimits))
+				chosen := cacheLimits[2].label
+				for i, l := range cacheLimits {
 					labels[i] = l.label
-					if l.mb == s.OtherCacheMB {
+					if l.mb == s.CacheMB {
 						chosen = l.label
 					}
 				}
-				k.choose("other-cache", "图片缓存上限", chosen, labels, func(i int) {
-					s.OtherCacheMB = otherCacheLimits[i].mb
+				k.choose("cache", "歌曲缓存上限", chosen, labels, func(i int) {
+					s.CacheMB = cacheLimits[i].mb
 					a.changed()
-					a.applyOtherCacheLimit()
+					a.applyCacheLimit()
 				})
 			})
+			if a.art.disk != nil {
+				k.row("图片缓存上限", "专辑封面、头像等图片保存在本机，翻页和下次启动时不用重新下载", func() {
+					labels := make([]string, len(otherCacheLimits))
+					chosen := otherCacheLimits[2].label
+					for i, l := range otherCacheLimits {
+						labels[i] = l.label
+						if l.mb == s.OtherCacheMB {
+							chosen = l.label
+						}
+					}
+					k.choose("other-cache", "图片缓存上限", chosen, labels, func(i int) {
+						s.OtherCacheMB = otherCacheLimits[i].mb
+						a.changed()
+						a.applyOtherCacheLimit()
+					})
+				})
+			}
 		}
 		where := songCacheDir(s.CacheFolder)
 		k.row("存放位置", "缓存文件夹："+where+"；换位置时原来的缓存会被清除", func() {
@@ -1298,9 +1387,12 @@ func cacheAmount(n int64) string {
 	return fmt.Sprintf("%d MB", max(n, 0)>>20)
 }
 
-func (a *app) settingsSystemPage(k *settingsKit) {
+func (a *app) settingsShortcutsPage(k *settingsKit) {
 	s := &a.settings
-	k.group("快捷键", func() {
+	if !k.probe && !k.searching {
+		a.shortcutKeyboard(k)
+	}
+	k.group("全局快捷键", func() {
 		// Some taken by other programs is how it stands: the row's value.
 		keysRow, keys := k.row, "在其他软件里也能用"
 		if s.GlobalKeys && a.keys.taken > 0 {
@@ -1316,6 +1408,13 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 			}
 		})
 	})
+}
+
+func (a *app) settingsSystemPage(k *settingsKit) {
+	s := &a.settings
+	if !k.probe && !k.searching {
+		a.systemDemo(k)
+	}
 	k.group("启动", func() {
 		login := a.openAtLogin()
 		k.row("开机时启动", onSystem("登录", "后自动打开 Cloudy"), func() {
@@ -1404,7 +1503,7 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 	}
 	k.group("反馈", func() {
 		k.block("反馈 建议 问题 bug 私信 邮件", func() { a.feedbackCard(k.c, k.ink) })
-		k.row("诊断日志", "记录与网易云之间的请求和登录过程，不含 Cookie 原文。遇到登录失效时，把这个文件发给作者", func() {
+		k.row("诊断日志", "netease.log 记录与网易云之间的请求和登录过程，不含 Cookie 原文；crash.log 记录闪退时的错误。遇到登录失效或闪退时，把这两个文件发给作者", func() {
 			if k.button("diag-log", "在文件夹中显示", iconFolder, false, false).Clicked() {
 				if path := netease.DiagLogPath(); path != "" {
 					mygo.Shell.ShowItemInFolder(path)

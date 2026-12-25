@@ -46,6 +46,78 @@ func TestShownLyricsHideCredits(t *testing.T) {
 	}
 }
 
+// A credit block as the sets write it now: a heading, the part in one
+// character with its Latin name after, and the names a set lists besides
+// the writer's — all of it goes when hidden, while a line of the lyric that
+// opens alike stays (the user, 2026-12-08).
+func TestShownLyricsHideCreditBlock(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.HideCredits = true
+	lines := []lyrics.Line{
+		{At: 0, Text: "【制作信息】"},
+		{At: 0, Text: "词Lyricist：Taylor Swift"},
+		{At: 0, Text: "曲Composer：Max Martin"},
+		{At: 0, Text: "Produced by：Max Martin"},
+		{At: 0, Text: "统筹：某人"},
+		{At: 0, Text: "Mixed by: Serban"},
+		{At: 0, Text: "Written by: Lady Gaga/Lukas Nelson"},
+		{At: 20 * time.Second, Text: "Nice to meet you, where you been?"},
+		{At: 25 * time.Second, Text: "Cover you as you desire"},
+		{At: 25 * time.Second, Text: "曲终人散：空余叹"},
+	}
+	a.pl.SetLyrics(lines)
+	got, _ := a.shownLyrics()
+	if len(got) != 3 || got[0].Text != "Nice to meet you, where you been?" ||
+		got[1].Text != "Cover you as you desire" || got[2].Text != "曲终人散：空余叹" {
+		t.Fatalf("shown %v", got)
+	}
+}
+
+// A set signs its lyric with the song's name and artists where no colon
+// says so (NetEase's head on Wake (Studio) writes "Wake （Live） - Hillsong
+// Young & Free"); hidden, that line goes with the credits, while a line of
+// the lyric that names them later in the song stays (the user, 2026-12-08).
+func TestShownLyricsHideSignature(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.HideCredits = true
+	tr := netease.Track{ID: 33051312, Name: "Wake (Studio)", Duration: 255000,
+		Artists: []netease.Artist{{Name: "Hillsong Young & Free"}}}
+	lines := []lyrics.Line{
+		{At: 0, Text: "作词 : Joel Davis/Hannah Hobbs/Alexander Pappas"},
+		{At: 320 * time.Millisecond, Text: "作曲 : Joel Davis/Hannah Hobbs/Alexander Pappas"},
+		{At: 640 * time.Millisecond, Text: "Wake （Live） - Hillsong Young & Free"},
+		{At: 15210 * time.Millisecond, Text: "At break of day"},
+		{At: 16640 * time.Millisecond, Text: "in hope we rise"},
+		{At: 60 * time.Second, Text: "Hillsong Young & Free"},
+	}
+	a.pl.Cue([]netease.Track{tr})
+	a.pl.SetLyrics(lines)
+	got, _ := a.shownLyrics()
+	if len(got) != 3 || got[0].Text != "At break of day" ||
+		got[1].Text != "in hope we rise" || got[2].Text != "Hillsong Young & Free" {
+		t.Fatalf("shown %v", got)
+	}
+	// Shown, the whole set is back.
+	a.settings.HideCredits = false
+	if got, _ := a.shownLyrics(); len(got) != len(lines) {
+		t.Fatalf("credits shown: %d lines", len(got))
+	}
+	// Lines of another song's artists are the lyric's, not credits.
+	b := newTestApp()
+	b.settings = defaultSettings()
+	b.settings.HideCredits = true
+	b.pl.Cue([]netease.Track{{ID: 1, Name: "晴天", Artists: []netease.Artist{{Name: "周杰伦"}}}})
+	b.pl.SetLyrics([]lyrics.Line{
+		{At: 0, Text: "作词：周杰伦"},
+		{At: 0, Text: "Hillsong Young & Free - Wake"},
+	})
+	if got, _ := b.shownLyrics(); len(got) != 1 || got[0].Text != "Hillsong Young & Free - Wake" {
+		t.Fatalf("shown %v", got)
+	}
+}
+
 // Ctrl+= and Ctrl+- zoom the window by tens, within bounds, and Ctrl+0
 // zooms it back; the zoom is kept in the settings.
 func TestZoomShortcuts(t *testing.T) {

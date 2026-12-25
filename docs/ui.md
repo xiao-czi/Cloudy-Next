@@ -46,8 +46,7 @@ The settings' rows have their own rules in `AGENTS.md` ("Settings rows").
   `a.paneGrowing` (a pane on its way to its size), in `ui_pane.go`. They all
   end in `paneSurfaceAt`, which picks liquid glass, frosted glass or plain by
   the listener's choice for that scene (`sceneMenu`, `sceneDialog`,
-  `sceneBar`) and goes solid when Windows asks for less transparency
-  (`settings.opaque`). Don't glaze a pane by hand.
+  `sceneBar`). Don't glaze a pane by hand.
 - **Rule**: a pane's shadow is `Shadow(0, 18, 44, -12, black 0.45)`, which the
   helpers add.
 - Cards on the settings' pane take `a.cardColors()`. Whether the page
@@ -57,6 +56,11 @@ The settings' rows have their own rules in `AGENTS.md` ("Settings rows").
   way (`basis`), never one that changes with the size: the plugin glass blurs
   by size and below 100 DIPs turns to a lighter button material, which shows
   as shimmer and a white flash.
+- **Rule** (`TestGlazedDialogsFadeInsteadOfFlying`): a glazed pane is never
+  moved, scaled or clipped by a transform. A clip under a transform is drawn
+  on the CPU, which draws no glass: the pane went white and back, frame after
+  frame, as it flew out of its button. A glazed dialog fades in where it is
+  (`a.dialogFlies`); grow a pane by placing it, as `growInside` does.
 
 ## Corners
 

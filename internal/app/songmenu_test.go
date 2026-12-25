@@ -31,6 +31,9 @@ func TestSongMenuCopies(t *testing.T) {
 		{"复制歌名和歌手", "宝船 - DOUDOU, 小明"},
 		{"复制链接", "https://music.163.com/song?id=1859245776"},
 	} {
+		// The menu gone first: over this window it rises high enough to
+		// cover the dots that opened it, which takes no press as it goes.
+		settle(tt)
 		if err := tt.Click("更多"); err != nil {
 			t.Fatal(err)
 		}

@@ -202,13 +202,10 @@ func (a *app) lyricShift(id int64) time.Duration {
 	return time.Duration(a.settings.LyricShift[id]) * time.Millisecond
 }
 
-// lyricPos is where in the lyrics of the song playing the music is.
+// lyricPos is where in the lyrics of the song playing the music is: the
+// smoothed clock the sweep follows, not the audio output's own steps.
 func (a *app) lyricPos() time.Duration {
-	pos := a.pl.Position()
-	if tr := a.pl.Current(); tr != nil {
-		pos += a.lyricShift(tr.ID)
-	}
-	return pos
+	return a.lyricNow(time.Now())
 }
 
 // lyricScale is how much larger than as designed the lyrics are.
@@ -365,6 +362,38 @@ const (
 // seekStep is how far ← and → move.
 const seekStep = 5 * time.Second
 
+// Holding → plays on at twice the speed rather than seeking again, once it
+// has been held a moment (the user, 2026-12-13).
+const (
+	// arrowHoldWait is how long it is held before it plays fast: a tap
+	// seeks as it always did.
+	arrowHoldWait = 300 * time.Millisecond
+	// arrowHoldSpeed is what a held → plays at.
+	arrowHoldSpeed = 2
+	// arrowHoldLull is how long without the key repeating it is let go: a
+	// key held down repeats itself, and one let go stops.
+	arrowHoldLull = 400 * time.Millisecond
+	// arrowHoldPoll is how often the hold is looked in on, for the key-up
+	// the engine does not report.
+	arrowHoldPoll = 60 * time.Millisecond
+)
+
+// arrowKeyDown reports whether → is held down now, and that the system
+// could tell where it cannot, and seekNow is the clock the hold is timed
+// by: the tests' to replace.
+var (
+	arrowKeyDown = arrowKeyState
+	seekNow      = time.Now
+)
+
+// seekHold is → held down: when it came, and whether it plays fast now.
+type seekHold struct {
+	at    time.Time // the press this hold counts from
+	last  time.Time // the last time the key came, its repeats while held
+	on    bool      // playing at arrowHoldSpeed
+	armed bool      // a press is watched until → is let go (where it can be)
+}
+
 // seekKeys has ← and → go back and on seekStep, held down again and again,
 // anywhere in the window (#118; the owner, 2026-12-01): on the window, not
 // its root, which takes keys only while the focus is in it, so that they
@@ -378,7 +407,108 @@ func (a *app) seekKeys(c *ui.Context) {
 		return
 	}
 	c.OnShortcut(0, ui.KeyLeft, func() { a.seekBy(-seekStep) })
-	c.OnShortcut(0, ui.KeyRight, func() { a.seekBy(seekStep) })
+	c.OnShortcut(0, ui.KeyRight, func() { a.arrowRight() })
+}
+
+// arrowRight plays at twice the speed while → is held, and seeks on as a
+// tap (the user, 2026-12-13). Where the system is asked whether → is still
+// held (arrowKeyDown), a press is only noted here: holdSeekTick watches it,
+// seeking when it is let go before arrowHoldWait and playing fast once it
+// has been held that long. Elsewhere (the engine hands over the key pressed,
+// not released) the repeats of the key held tell a hold from a tap.
+func (a *app) arrowRight() {
+	h := &a.seekHold
+	if _, known := arrowKeyDown(); known {
+		if !a.settings.ArrowHoldSpeed {
+			a.releaseSeekHold()
+			h.armed = false
+			a.seekBy(seekStep)
+			return
+		}
+		if h.armed {
+			// A repeat of the key held: holdSeekTick is looking in on it.
+			return
+		}
+		now := seekNow()
+		h.armed, h.on = true, false
+		h.at, h.last = now, now
+		a.redraw()
+		return
+	}
+	if !a.settings.ArrowHoldSpeed {
+		a.seekBy(seekStep)
+		return
+	}
+	now := seekNow()
+	switch {
+	case h.at.IsZero() || now.Sub(h.last) > arrowHoldLull:
+		// A new press: the tap seeks at once, and a hold is made of the
+		// repeats that follow.
+		a.releaseSeekHold()
+		h.at = now
+	case !h.on && now.Sub(h.at) >= arrowHoldWait:
+		// Held a moment: it plays on fast rather than seeking again.
+		h.on = true
+		a.pl.SetHoldSpeed(arrowHoldSpeed)
+	}
+	h.last = now
+	if !h.on {
+		a.seekBy(seekStep)
+	}
+	a.redraw()
+}
+
+// releaseSeekHold plays at the speed it would play at otherwise, once → is
+// let go.
+func (a *app) releaseSeekHold() {
+	if !a.seekHold.on {
+		return
+	}
+	a.seekHold.on = false
+	a.pl.SetHoldSpeed(0)
+}
+
+// holdSeekTick watches → while it is down: a tap seeks when let go before
+// arrowHoldWait, a hold plays fast once it has been held that long, and
+// either way it is let go when → is up again or the switch is turned off.
+// Where the system cannot be asked (arrowKeyDown), the repeats of the key
+// held tell when it was let go.
+func (a *app) holdSeekTick(c *ui.Context) {
+	h := &a.seekHold
+	if _, known := arrowKeyDown(); known {
+		if !h.armed {
+			return
+		}
+		down, _ := arrowKeyDown()
+		switch {
+		case !a.settings.ArrowHoldSpeed || !down:
+			h.armed = false
+			if h.on {
+				a.releaseSeekHold()
+			} else if !down {
+				// Let go before it played fast: a tap seeks.
+				a.seekBy(seekStep)
+			}
+			a.redraw()
+		default:
+			if !h.on && seekNow().Sub(h.at) >= arrowHoldWait {
+				h.on = true
+				a.pl.SetHoldSpeed(arrowHoldSpeed)
+				a.redraw()
+			}
+			c.After(arrowHoldPoll)
+		}
+		return
+	}
+	if !h.on {
+		return
+	}
+	if a.settings.ArrowHoldSpeed && seekNow().Sub(h.last) < arrowHoldLull {
+		c.After(arrowHoldPoll)
+		return
+	}
+	a.releaseSeekHold()
+	a.redraw()
 }
 
 // seekBy moves playback by d, within the song: back before its start is

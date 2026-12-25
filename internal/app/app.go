@@ -2,6 +2,7 @@ package app
 
 import (
 	"runtime"
+	"runtime/debug"
 	"sync/atomic"
 	"time"
 
@@ -148,6 +149,9 @@ type app struct {
 	chorus         chorusState            // where songs' choruses are (chorus.go)
 	toast          string                 // a message to show once
 	toastAs        string                 // what the toast says the state of, to take the place of the last
+	toastFor       time.Duration          // how long it shows, a switch's saying a short while
+	toastAction    string                 // what the toast offers, as a link beside it (打开文件夹)
+	toastDo        func()                 // what the link does
 	picked         pickedUp               // the song a login picked up, waiting to play
 
 	// The episodes the listener likes, and doesn't, as far as NetEase has
@@ -215,41 +219,57 @@ type app struct {
 	recognized      recognizedSongs
 
 	nowPlaying  bool
-	npFull      bool       // Now Playing taking the whole screen
-	fullHintAt  time.Time  // when the bubble telling of F11 first showed in this run
-	sysAccent   string     // the desktop's accent as #RRGGBB, "" where it has none
-	sysOpaque   bool       // the desktop asks for opaque surfaces: Windows's transparency effects off
-	npOpen      bool       // Now Playing as it last showed: open or not
-	npChangedAt time.Time  // when it last opened or closed
-	mem         memRelease // memory given back when the app is quiet (releaseSoon)
-	npPane      int        // paneLyrics, paneQueue, paneStage, paneAnalysis, paneProgram, paneCaptions, paneWall or paneWiki
+	npFull      bool                // Now Playing taking the whole screen
+	fullHintAt  time.Time           // when the bubble telling of F11 first showed in this run
+	sysAccent   string              // the desktop's accent as #RRGGBB, "" where it has none
+	sysOpaque   bool                // the desktop asks for opaque surfaces: Windows's transparency effects off
+	npOpen      bool                // Now Playing as it last showed: open or not
+	npChangedAt time.Time           // when it last opened or closed
+	mem         memRelease          // memory given back when the app is quiet (releaseSoon)
+	startedAt   time.Time           // when Run started, for the startup grace (mem_release.go)
+	plugins     pluginManager       // 插件页展示的第三方插件
+	sources     sourcePluginRuntime // 内置在线音源插件：QQ 音乐 / 酷狗
+	tb          tbState             // the lyrics in the taskbar (taskbar_lyrics.go)
+	npPane      int                 // paneLyrics, paneQueue, paneStage, paneAnalysis, paneProgram, paneCaptions, paneWall or paneWiki
 	// npComments is whether the comments are out, in their drawer at
 	// the right of Now Playing (ui_comment_drawer.go).
 	npComments bool
 	npDrawer   float32 // how far out the drawer is, eased, 0 to 1
 	// an is the analysis pane's state (ui_analysis.go), anScrub its
 	// progress bar's.
-	an           anView
-	anScrub      scrubState
-	npPaneTop    float32 // how far the cover beside the pane starts below its top
-	lyricScroll  ui.ScrollState
-	lyricGlide   lyricGlide
-	lyricWheel   float32   // the wheel over a lyric value, short of a step
-	lyricWheelAt time.Time // when it last turned, its value not kept yet
-	lyricAt      int
-	lyricTrack   int64
-	queueList    ui.ListState
-	queueAt      int             // the row of the queue pane last scrolled to, -1 while it is hidden
-	more         moreState       // what 1.2.13's additions keep (more_state.go)
-	loginKnown   *bool           // whether the app starts at login, once asked
-	sideDragging bool            // the sidebar's edge is being dragged
-	shownTracks  []netease.Track // the songs the page lists now, for choosing among them
-	recent       recentState     // the songs played on this computer
-	cloud        cloudState      // the listener's music cloud drive
-	up           uploadState     // the songs going up to the cloud drive
-	outputList   outputList      // the audio outputs, as last listed
-	comments     commentState
-	tabCount     rollState // the count on the comments' tab, as it rolls
+	an          anView
+	anScrub     scrubState
+	npPaneTop   float32 // how far the cover beside the pane starts below its top
+	lyricScroll ui.ScrollState
+	lyricGlide  lyricGlide
+	widths      map[widthKey][2]float32 // how wide words measure, kept (karaoke.go)
+	npSweeps    []*npSweepPlan          // sweep rows laid out, kept (np_sweep.go)
+	glyphs      map[glyphKey]*glyphLine // lines prepared for the fill, kept (karaoke.go)
+	seekHold    seekHold                // → held down, playing fast (keys.go)
+	// qualities are the levels each song is served at, and the size of each
+	// file, as NetEase last answered (ui_songmenu.go); qualitiesAsked the
+	// songs asked about, at most once each.
+	qualities      map[int64]map[string]int64
+	qualitiesAsked map[int64]bool
+	cacheHint      int64     // the song the better cached level was told of, 0 before any (quality_hint.go)
+	lyricWheel     float32   // the wheel over a lyric value, short of a step
+	lyricWheelAt   time.Time // when it last turned, its value not kept yet
+	lyricAt        int
+	lyricTrack     int64
+	lyricClock     lyricClock // where the lyrics' sweep is, smoothed between audio steps (lyric_clock.go)
+	queueList      ui.ListState
+	queueAt        int             // the row of the queue pane last scrolled to, -1 while it is hidden
+	more           moreState       // what 1.2.13's additions keep (more_state.go)
+	loginKnown     *bool           // whether the app starts at login, once asked
+	sideDragging   bool            // the sidebar's edge is being dragged
+	shownTracks    []netease.Track // the songs the page lists now, for choosing among them
+	recent         recentState     // the songs played on this computer
+	cloud          cloudState      // the listener's music cloud drive
+	up             uploadState     // the songs going up to the cloud drive
+	outputList     outputList      // the audio outputs, as last listed
+	comments       commentState
+	localLyrics    localLyricsState // NetEase's lyrics of the listener's own files (local_lyrics.go)
+	tabCount       rollState        // the count on the comments' tab, as it rolls
 
 	fmMode        int // the FM mode chosen, in fmModes
 	fmCoversState fmCoverStack
@@ -285,58 +305,68 @@ type app struct {
 	dialogsUp             int          // how many dialogs this frame built so far
 	dialogFlying          bool         // the dialog being built flies out of what opened it, dialogFlyK of the way
 	dialogFlyK            float32
-	playFlies             func(ui.Element)   // what hides the play button being built as it flies
-	pageDir               int                // the way the page last changed: 1 in, -1 back, 0 across
-	feedback              feedbackState      // the message being written, in the settings
-	roam                  *roamer            // what deals the songs of styles
-	deskWin, miniWin      *mygo.Window       // the windows that float, once opened
-	splashed              bool               // the record has come in, as the app started
-	splashAt              time.Time          // when it started to
-	miniScrub             scrubState         // the progress of the mini window
-	morph                 floatMorph         // the player on its way to or from it
-	deskBtn               ui.Rect            // the player bar's button of the desktop lyrics, while it shows
-	deskFly               deskFlight         // the desktop lyrics on their way out of it or back
-	deskLineAt            ui.Rect            // where the desktop lyrics laid out their line last
-	deskStood             []deskStood        // where the standing lyrics laid out each character last
-	deskSlider            deskSlideState     // how far the desktop lyrics' long line has slid (desk_scroll.go)
-	pageImg               pageImageState     // the main window's own background picture, as loaded
-	pageImgOut            pageImageState     // the picture that was the background, fading out as none is chosen
-	pageGallery           pageGallery        // the pictures kept for it, in a gallery (page_gallery.go)
-	desk                  deskState          // the desktop lyrics' unlock button, and what they keep out of the way of
-	sleep                 sleepState         // the timer that pauses the music
-	keys                  shortcutState      // the global keys and the menu keys
-	spin                  discState          // how far the bar's cover has turned
-	npPointer             bool               // the pointer is over Now Playing
-	headAt                ui.Rect            // where the cover of the page's header is
-	cameFrom              cardOrigin         // the card this page was opened from
-	restoreY              float32            // how far to scroll the page coming back
-	keeps                 []pageKeep         // how the pages back and forward were left (nav_keep.go)
-	keepRow               int                // the row of trackList to show at the top, coming back, or 0
-	dlLayout              downloadLayoutView // the settings' rows of how downloads are laid out
-	selectPlain           bool               // paneSelect is a value and its ⌄, as the settings' rows have it
-	localFiles            atomic.Value       // the listener's files the player plays songs from (local_match.go)
-	plView                plView             // how the playlist open is searched and sorted
-	headGone              float32            // how far the page's header has scrolled away
-	rowsRoute             route              // the page whose list last came in
-	rowsAt                time.Time          // when it started to
-	rowsPending           bool               // waiting for trackList's first layout
-	rowsWaited            time.Time          // since when
-	rowsStart, rowsCount  int                // the first song and count in the entrance batch
-	sideColor             ui.Color           // what the sidebar shows, as it eases
-	flight                coverFlight        // a cover on its way to the page it opens
-	heldRoute             route              // the page opened from a card
-	heldURL               string             // and the cover the card gave it
-	playSpot              ui.Rect            // where the play button last built is
-	backdropCache         backdropCache      // the backdrop of Now Playing, as last painted
-	pageGlass             pageGlass          // the cover the cover backgrounds show, as it changes
-	windowMaterial        mygo.Vibrancy
-	npArt                 *artwork     // the cover whose colors Now Playing shows
-	npCoverState          coverState   // the cover of Now Playing, as it is tilted and flicked
-	wallState             wallState    // the wall of the queue's covers, as it is dragged
-	quiet                 quietState   // the quiet parts of the song playing, for its hot comments
-	captions              captionState // the episode playing's captions, and the model that writes them
-	sig                   playerSig
-	quitting              bool
+	// dialogGrowing is the dialog being built growing its glass out of what
+	// opened it by placing it (the settings), dialogGrowK of the way from
+	// dialogGrowFrom, rounded by dialogGrowR; dialogPlaced asks for it.
+	dialogGrowing        bool
+	dialogPlaced         bool
+	dialogGrowFrom       ui.Rect
+	dialogGrowR          float32
+	dialogGrowK          float32
+	playFlies            func(ui.Element)   // what hides the play button being built as it flies
+	pageDir              int                // the way the page last changed: 1 in, -1 back, 0 across
+	feedback             feedbackState      // the message being written, in the settings
+	roam                 *roamer            // what deals the songs of styles
+	deskWin, miniWin     *mygo.Window       // the windows that float, once opened
+	splashed             bool               // the record has come in, as the app started
+	splashAt             time.Time          // when it started to
+	miniScrub            scrubState         // the progress of the mini window
+	morph                floatMorph         // the player on its way to or from it
+	deskBtn              ui.Rect            // the player bar's button of the desktop lyrics, while it shows
+	deskFly              deskFlight         // the desktop lyrics on their way out of it or back
+	deskLineAt           ui.Rect            // where the desktop lyrics laid out their line last
+	videoJob             *videoExport       // the lyrics video being exported (video.go)
+	mv                   mvState            // the song's MV being watched or downloaded (mv.go)
+	deskStood            []deskStood        // where the standing lyrics laid out each character last
+	deskSlider           deskSlideState     // how far the desktop lyrics' long line has slid (desk_scroll.go)
+	pageImg              pageImageState     // the main window's own background picture, as loaded
+	pageImgOut           pageImageState     // the picture that was the background, fading out as none is chosen
+	pageGallery          pageGallery        // the pictures kept for it, in a gallery (page_gallery.go)
+	desk                 deskState          // the desktop lyrics' unlock button, and what they keep out of the way of
+	sleep                sleepState         // the timer that pauses the music
+	keys                 shortcutState      // the global keys and the menu keys
+	spin                 discState          // how far the bar's cover has turned
+	npPointer            bool               // the pointer is over Now Playing
+	headAt               ui.Rect            // where the cover of the page's header is
+	cameFrom             cardOrigin         // the card this page was opened from
+	restoreY             float32            // how far to scroll the page coming back
+	keeps                []pageKeep         // how the pages back and forward were left (nav_keep.go)
+	keepRow              int                // the row of trackList to show at the top, coming back, or 0
+	dlLayout             downloadLayoutView // the settings' rows of how downloads are laid out
+	selectPlain          bool               // paneSelect is a value and its ⌄, as the settings' rows have it
+	localFiles           atomic.Value       // the listener's files the player plays songs from (local_match.go)
+	plView               plView             // how the playlist open is searched and sorted
+	headGone             float32            // how far the page's header has scrolled away
+	rowsRoute            route              // the page whose list last came in
+	rowsAt               time.Time          // when it started to
+	rowsPending          bool               // waiting for trackList's first layout
+	rowsWaited           time.Time          // since when
+	rowsStart, rowsCount int                // the first song and count in the entrance batch
+	sideColor            ui.Color           // what the sidebar shows, as it eases
+	flight               coverFlight        // a cover on its way to the page it opens
+	heldRoute            route              // the page opened from a card
+	heldURL              string             // and the cover the card gave it
+	playSpot             ui.Rect            // where the play button last built is
+	backdropCache        backdropCache      // the backdrop of Now Playing, as last painted
+	pageGlass            pageGlass          // the cover the cover backgrounds show, as it changes
+	windowMaterial       mygo.Vibrancy
+	npArt                *artwork     // the cover whose colors Now Playing shows
+	npCoverState         coverState   // the cover of Now Playing, as it is tilted and flicked
+	wallState            wallState    // the wall of the queue's covers, as it is dragged
+	quiet                quietState   // the quiet parts of the song playing, for its hot comments
+	captions             captionState // the episode playing's captions, and the model that writes them
+	sig                  playerSig
+	quitting             bool
 
 	settings     settings
 	settingsView settingsView    // the settings panel
@@ -428,6 +458,9 @@ func (a *app) redraw() {
 	if a.miniWin != nil {
 		a.miniWin.Invalidate()
 	}
+	if a.tb.win != nil {
+		a.tb.win.Invalidate()
+	}
 	if a.more.miniMore.win != nil {
 		// Its queue lights the song playing.
 		a.more.miniMore.win.Invalidate()
@@ -458,7 +491,14 @@ func Run() error {
 	if err := prepareIsolatedProfile(); err != nil {
 		return err
 	}
+	// Less than half as much garbage as Go lets pile up by itself: the views
+	// stay as they were built, a heap about twice what it was as they were
+	// built anew, and twice as much garbage with it.
+	// During the startup grace leave Go's GC loose so the first frames and
+	// cover loading don't stutter; watchQuiet tightens it afterwards.
+	debug.SetGCPercent(startupGCPercent)
 	a := &app{
+		startedAt:  time.Now(),
 		playlists:  map[int64]*netease.Playlist{},
 		loadingPl:  map[int64]bool{},
 		plErr:      map[int64]string{},
@@ -511,6 +551,7 @@ func Run() error {
 		a.applyUpdateChannel()
 		a.applyOutput()
 		a.settings.applyAppearance()
+		a.dropMissingFonts()
 		a.loadFont()
 		a.npPane = a.lyricsPaneChosen()
 		// Before the window: on Windows it lays out its content as it is
@@ -520,6 +561,8 @@ func Run() error {
 			a.art.disk = newArtDisk(dir, int64(a.settings.OtherCacheMB)<<20)
 		}
 		a.pl = player.New(a.post)
+		player.PluginStream = a.sourceStream
+		player.SourceLyrics = a.sourceLyrics
 		a.pl.PodcastSpeed = a.settings.PodcastSpeed
 		a.pl.SetEffects(a.currentEffects(), false)
 		a.pl.Quality = func() string { return a.settings.Quality }
@@ -529,6 +572,8 @@ func Run() error {
 		a.useOwnCovers()
 		a.pl.Normalize = func() bool { return a.settings.Normalize }
 		a.pl.Crossfade = a.togetherCrossfade
+		a.pl.Smart = a.smartMix
+		a.syncSmartMix()
 		a.pl.Cache = newSongCache(a.settings.CacheFolder, a.settings.CacheMB)
 		a.pl.Loud = openLoudness()
 		go player.DropStreamSpools()
@@ -557,6 +602,19 @@ func Run() error {
 			a.syncThumbs()
 			a.syncPresence()
 			a.togetherNoteLocal()
+			// What the song is served at, and how large each file is, is
+			// asked as it starts rather than as its menu opens
+			// (ui_songmenu.go).
+			if tr := a.pl.Current(); tr != nil {
+				if tr.Source == "" || tr.Source == "netease" {
+					a.askLevels(tr.ID)
+				}
+				// A file of the listener's own has only its own lyrics: where it
+				// has none, NetEase's are looked for (local_lyrics.go).
+				a.autoLocalLyrics()
+			}
+			a.noteCachedQuality()
+			a.placeTaskbarLyrics()
 			// 暂停后的桌面歌词已停止定时刷新，恢复播放时需唤醒其他窗口。
 			a.redraw()
 		}
@@ -628,6 +686,7 @@ func Run() error {
 			a.releaseHidden(false)
 		})
 		a.win.OnRestore(func() {
+			a.art.setHidden(false)
 			a.privateWindowRestored(time.Now())
 		})
 		a.listenForDrops()
@@ -636,6 +695,7 @@ func Run() error {
 		a.scanDownloadsSoon()
 		a.applyTray()
 		a.applyDeskLyrics()
+		a.applyTaskbarLyrics()
 		mygo.Screen.OnDisplaysChanged(func() { a.post(a.refitFloats) })
 		// The thumbnail's buttons, and their glyphs as the taskbar turns
 		// light or dark.
@@ -650,6 +710,9 @@ func Run() error {
 		// A version that came out since the app last ran shows soon after
 		// it opens, and one a day after that, if the listener asks for it.
 		a.noteVersion(mygo.App.Version())
+		// A window restored in full screen (by a run that ended in it) is
+		// known to be, so that F11 takes it out.
+		a.npFull = a.win.IsFullScreen()
 		go a.autoCheckUpdates()
 		if shotHook != nil {
 			shotHook(a)
@@ -684,6 +747,9 @@ func Run() error {
 		a.stopAutomation()
 		a.closeSongRecognition()
 		a.closePrivateMessages()
+		// Out of full screen before the window's state is kept, or the
+		// next run opens in it.
+		a.setNpFull(false)
 		a.quitting = true
 		keep()
 	})
@@ -701,6 +767,7 @@ func Run() error {
 	// Windows leaves an icon in the notification area after its app until
 	// the pointer passes over it.
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		a.tb.scan.stop()
 		a.closeTrayPopup()
 		if a.tray != nil {
 			a.tray.Destroy()

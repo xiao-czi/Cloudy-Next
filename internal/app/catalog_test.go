@@ -163,6 +163,32 @@ func TestSearchLoadsMore(t *testing.T) {
 // A search before, from the empty field's popup, searches again, clicked
 // or chosen with the arrows; it was lost when its option was keyed anew.
 func TestSearchHistoryChoice(t *testing.T) {
+	asked := fakeSearch(t)
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.SearchHistory = []string{"春日影", "迷星叫"}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("搜索"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("迷星叫"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := wait(t, asked, "the search"); got.query != "迷星叫" || a.query != "迷星叫" {
+		t.Fatalf("searched %+v, field %q", got, a.query)
+	}
+	if !slices.Equal(a.settings.SearchHistory, []string{"迷星叫", "春日影"}) {
+		t.Errorf("history %q", a.settings.SearchHistory)
+	}
+}
+
+// Enter with nothing in the search field opens the home page, rather than
+// searching the search it held, which the history highlights as the popup
+// opens on a blank field.
+func TestSearchBlankEnterGoesHome(t *testing.T) {
 	for _, keys := range []bool{false, true} {
 		asked := fakeSearch(t)
 		a := newTestApp()
@@ -176,17 +202,14 @@ func TestSearchHistoryChoice(t *testing.T) {
 		settle(tt)
 		if keys {
 			tt.Key(0, ui.KeyDown)
-			tt.Key(0, ui.KeyDown)
-			tt.Key(0, ui.KeyEnter)
-		} else if err := tt.Click("迷星叫"); err != nil {
-			t.Fatal(err)
 		}
+		tt.Key(0, ui.KeyEnter)
 		tt.Frame()
-		if got := wait(t, asked, "the search"); got.query != "迷星叫" || a.query != "迷星叫" {
-			t.Fatalf("keys %v: searched %+v, field %q", keys, got, a.query)
+		if a.route != (route{page: pageHome}) || a.query != "" {
+			t.Fatalf("keys %v: went to %+v with %q in the field", keys, a.route, a.query)
 		}
-		if !slices.Equal(a.settings.SearchHistory, []string{"迷星叫", "春日影"}) {
-			t.Errorf("keys %v: history %q", keys, a.settings.SearchHistory)
+		if len(asked) != 0 || !slices.Equal(a.settings.SearchHistory, []string{"春日影", "迷星叫"}) {
+			t.Errorf("keys %v: searched %v again, history %q", keys, len(asked), a.settings.SearchHistory)
 		}
 	}
 }

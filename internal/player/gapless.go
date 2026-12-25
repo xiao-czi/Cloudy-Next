@@ -2,6 +2,7 @@ package player
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -196,6 +197,19 @@ func FetchLyrics(t netease.Track, of func(id int64) (netease.LyricTexts, error))
 	if lines := ownLyrics(t); len(lines) > 0 {
 		return lines, nil
 	}
+	if t.Source != "" && t.Source != "netease" {
+		if SourceLyrics == nil {
+			return nil, errors.New("未接入插件音源")
+		}
+		got, err := SourceLyrics(t)
+		if err != nil {
+			return nil, err
+		}
+		if lines := lyrics.AddRoman(lyrics.Build(got.LRC, got.Translation, got.YRC), got.Roman); len(lines) > 0 {
+			return lines, nil
+		}
+		return nil, nil
+	}
 	var err error
 	if t.ID > 0 {
 		var got netease.LyricTexts
@@ -222,6 +236,10 @@ func FetchLyrics(t netease.Track, of func(id int64) (netease.LyricTexts, error))
 	}
 	return nil, err
 }
+
+// SourceLyrics, if set, fetches the lyrics of a track from a plugin
+// source (Source != "" and != "netease").
+var SourceLyrics func(t netease.Track) (netease.LyricTexts, error)
 
 // OwnLyrics, if set, returns the lyrics the listener chose for t, an .lrc
 // file of their own (1.4.0): they go before any other, and are not swapped
@@ -345,6 +363,11 @@ func (p *Player) nearEnd(left time.Duration) {
 		p.startPreload(at)
 	}
 	d := p.crossfade()
+	if d > 0 && p.Smart != nil && p.Smart() {
+		// Smart mix uses the built-in lightweight beat follower to snap the
+		// overlap to whole bars instead of a flat timer.
+		d = p.smartOverlap(d)
+	}
 	// Episodes play on as they are, and a track shorter than the fades
 	// does not fade.
 	if d <= 0 || p.track.ProgramID != 0 || next.ProgramID != 0 ||

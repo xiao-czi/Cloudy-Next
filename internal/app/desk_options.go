@@ -160,11 +160,11 @@ func (a *app) deskSwapOld(c *ui.Context, look deskLook, scale float32, align ui.
 // they are, going from the line before's size to the new one's as the line
 // changes, rather than jumping (#173): anchored to the side the lines line
 // up by, grown downward.
-func (a *app) deskPill(body ui.Element, fill ui.Color, align ui.Align) {
+func (a *app) deskPill(body ui.Element, look deskLook, align ui.Align) {
 	const radius = 26
 	b := body.LayoutBounds()
 	if b.W <= 0 {
-		body.Radius(radius).Background(fill)
+		body.Radius(radius).Background(look.pill)
 		return
 	}
 	var anim ui.Animation
@@ -184,6 +184,10 @@ func (a *app) deskPill(body ui.Element, fill ui.Color, align ui.Align) {
 		case ui.End:
 			x = r.X + r.W - w
 		}
-		p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: h}, fill, min(radius, h/2))
+		pill := ui.Rect{X: x, Y: r.Y, W: w, H: h}
+		p.Fill(pill, look.pill, min(radius, h/2))
+		// How far into the song it is, along the capsule's foot (#...):
+		// drawn with the capsule, in its color.
+		a.deskBar(p, pill, look.sung)
 	})
 }

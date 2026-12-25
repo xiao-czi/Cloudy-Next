@@ -213,18 +213,18 @@ func TestGlassBackgroundRests(t *testing.T) {
 	}
 }
 
-// Windows's transparency effects turned off ask for opaque surfaces: the
-// glass the app draws itself goes solid, whatever the listener chose, and
-// comes back as they are turned on; the choice itself is neither changed nor
-// saved.
-func TestOpaqueDesktopMakesGlassSolid(t *testing.T) {
+// Windows's transparency effects turned off no longer make the glass the app
+// draws itself solid: it shows as the listener chose, and the sliders under it
+// keep their say (the user, 2026-12-06). The choice itself is neither changed
+// nor saved.
+func TestOpaqueDesktopKeepsGlass(t *testing.T) {
 	a := newTestApp()
 	a.settings.LiquidGlass, a.settings.GlassPanels = true, true
 	tt := ui.NewTester(a.view, 1100, 700)
 	a.sysOpaque = true
 	tt.Frame()
-	if a.settings.playerGlass() || a.settings.panelGlass() || a.liquidOK() {
-		t.Error("glass with the desktop asking for opaque surfaces")
+	if !a.settings.playerGlass() || !a.settings.panelGlass() || !a.liquidOK() {
+		t.Error("the glass went solid with the desktop asking for opaque surfaces")
 	}
 	if !a.settings.LiquidGlass || !a.settings.GlassPanels {
 		t.Error("the listener's choice of glass changed")
@@ -236,7 +236,7 @@ func TestOpaqueDesktopMakesGlassSolid(t *testing.T) {
 	a.sysOpaque = false
 	tt.Frame()
 	if !a.settings.playerGlass() || !a.settings.panelGlass() {
-		t.Error("the glass did not come back with transparency on")
+		t.Error("the glass is not there with transparency on")
 	}
 }
 

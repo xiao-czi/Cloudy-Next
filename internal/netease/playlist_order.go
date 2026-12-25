@@ -97,11 +97,15 @@ func MovePlaylistSongs(pid int64, songs []int64, before int64) ([]int64, error) 
 		return nil, err
 	}
 	var got []int64
-	for range 4 {
+	// Read right after the write and after each wait: five reads over the
+	// same wait, the last of them after the last wait (#462).
+	for check := range 5 {
+		if check > 0 {
+			time.Sleep(orderWait)
+		}
 		if got, err = askTrackIDs(pid); err == nil && slices.Equal(got, want) {
 			return got, nil
 		}
-		time.Sleep(orderWait)
 	}
 	if err != nil {
 		return nil, err

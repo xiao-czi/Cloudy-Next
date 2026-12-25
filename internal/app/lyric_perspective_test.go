@@ -87,6 +87,31 @@ func TestLyricPerspectiveSettingsKeepZero(t *testing.T) {
 	}
 }
 
+// The scroll holding the offset short of where the glide goes — its end, a
+// max a frame behind — is the layout's, not a scroll of the listener's: taken
+// for one, the list at the end of a song lifted the blur for four seconds
+// every time a line came (the user, 2026-12-06).
+func TestLyricGlideClampNotTheListeners(t *testing.T) {
+	var glide lyricGlide
+	scroll := ui.ScrollState{MaxY: 100}
+	tt := ui.NewTester(func(c *ui.Context) {
+		if glide.start.IsZero() {
+			glide.to(c, &scroll, 140, 0)
+			glide.step(c, &scroll)
+			// The scroll cannot go past its end, and holds it at 100.
+			scroll.Y = 100
+			glide.step(c, &scroll)
+		}
+	}, 100, 100)
+	tt.Frame()
+	if !glide.took.IsZero() {
+		t.Error("the clamp at the list's end was taken for the listener scrolling")
+	}
+	if scroll.Y != 100 {
+		t.Errorf("the offset went to %v past the end", scroll.Y)
+	}
+}
+
 // The spring can overshoot the sung line, while zero strength approaches
 // the line from the same side throughout the animation.
 func TestLyricGlideBounce(t *testing.T) {

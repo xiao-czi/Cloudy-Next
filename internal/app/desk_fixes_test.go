@@ -88,9 +88,15 @@ func TestDeskDrawsWhenLyricsChange(t *testing.T) {
 	if got := a.deskNextChange(lines, 9500*time.Millisecond); got < 500*time.Millisecond || got > 600*time.Millisecond {
 		t.Errorf("half a second before the next line: %v", got)
 	}
-	a.settings.DeskWords = false
-	if got := a.deskNextChange(lines, 500*time.Millisecond); got < time.Second-time.Millisecond {
+	a.settings.DeskWords, a.settings.LyricKaraoke = false, true
+	// 逐字高亮 off, the light still crosses the line: frames every one of
+	// them, or the fill froze and jumped (the user, 2026-12-05).
+	if got := a.deskNextChange(lines, 500*time.Millisecond); got > 50*time.Millisecond {
 		t.Errorf("lit whole, while a word sings: %v", got)
+	}
+	a.settings.LyricKaraoke = false
+	if got := a.deskNextChange(lines, 500*time.Millisecond); got < time.Second-time.Millisecond {
+		t.Errorf("lit whole and not filled, while a word sings: %v", got)
 	}
 }
 

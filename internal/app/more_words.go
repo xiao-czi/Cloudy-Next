@@ -15,6 +15,12 @@ import (
 // main thread.
 var moreWordsOn atomic.Bool
 
+// noWordsFillOn is settings.FillNoWords where the lyrics are fetched: with
+// the fill off for songs NetEase times only by line, word-timed lyrics found
+// elsewhere are not taken either, so that those songs light whole lines as 丝滑
+// 滚动 关 does, not letter by letter (the user, 2026-12-15).
+var noWordsFillOn atomic.Bool
+
 // findMoreWords is wordlyrics.Find; tests replace it.
 var findMoreWords = wordlyrics.Find
 
@@ -41,8 +47,9 @@ func (a *app) useMediaCover(again bool) {
 // songs NetEase times only by line, while the setting is on.
 func (a *app) useMoreWords() {
 	moreWordsOn.Store(a.settings.MoreWords)
+	noWordsFillOn.Store(a.settings.FillNoWords)
 	player.MoreWords = func(t netease.Track) []lyrics.Line {
-		if !moreWordsOn.Load() {
+		if !moreWordsOn.Load() || !noWordsFillOn.Load() {
 			return nil
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

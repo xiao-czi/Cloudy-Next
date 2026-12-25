@@ -38,12 +38,17 @@ func TestSeekByKeepsWithinSong(t *testing.T) {
 // where they stopped (the owner, 2026-12-01); a menu or the settings keep
 // them.
 func TestSeekKeysEverywhere(t *testing.T) {
+	savedDown := arrowKeyDown
+	arrowKeyDown = func() (bool, bool) { return false, true } // → is tapped, not held
+	defer func() { arrowKeyDown = savedDown }()
 	a := playerBarLayoutApp()
 	tt := playerBarTester(a, 1280)
 	at := func() time.Duration { return a.pl.Position() }
 	press := func(k ui.Key, times int) {
 		for range times {
 			tt.Key(0, k)
+			tt.Frame()
+			// A tap on → moves once the key is let go: the frame after.
 			tt.Frame()
 		}
 	}

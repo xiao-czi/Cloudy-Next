@@ -267,10 +267,7 @@ func scanDownloadFolder(dir string, indexed []download.Item, artDir string, prog
 		}
 		key := downloadPathKey(path)
 		it, ok := byPath[key]
-		info, statErr := os.Stat(path)
-		// Another app wrote its tags since it was read: read again (#347).
-		changed := ok && statErr == nil && !it.ModTime.IsZero() && !it.ModTime.Equal(info.ModTime())
-		if ok && !changed && downloadComplete(it.Track) && (it.Numbered || it.Tagged) && (it.Tagged || it.Matched || it.Keyed) && it.Grouped {
+		if ok && downloadComplete(it.Track) && (it.Numbered || it.Tagged) && (it.Tagged || it.Matched || it.Keyed) {
 			// The index says all there is: the file need not be read.
 			seen[key] = true
 			it.Path = path
@@ -280,30 +277,21 @@ func scanDownloadFolder(dir string, indexed []download.Item, artDir string, prog
 				continue
 			}
 			seen[key] = true
-			switch {
-			case !ok || changed && it.Level == "":
-				// A file of the listener's, or one whose tags they changed:
-				// what its tags say now. Found on NetEase before, it is
-				// found again, by them (fixDownloads).
-				was := it
-				it = download.Item{Track: downloadFileTrack(*s, artDir), Path: path, Numbered: true, Keyed: true, Grouped: true}
-				it.Size, it.At = was.Size, was.At
+			if !ok {
+				it = download.Item{Track: downloadFileTrack(*s, artDir), Path: path, Numbered: true, Keyed: true}
 				// Downloaded by Cloudy, it says which song it is.
 				it.Tagged = s.NeteaseID > 0
-			default:
+			} else {
 				it.Path = path
 				it.Track = downloadDetails(it.Track, *s)
 				if it.Track.ID <= 0 && s.NeteaseID > 0 {
 					// NetEase's own app says which song it is.
 					it.Track.ID = s.NeteaseID
 				}
-				it.Numbered, it.Keyed, it.Grouped = true, true, true
-			}
-			if statErr == nil {
-				it.ModTime = info.ModTime()
+				it.Numbered, it.Keyed = true, true
 			}
 		}
-		if statErr == nil {
+		if info, err := os.Stat(path); err == nil {
 			if it.Size == 0 {
 				it.Size = info.Size()
 			}
@@ -350,9 +338,6 @@ func downloadDetails(tr netease.Track, s local.Song) netease.Track {
 	}
 	if tr.Album.Name == "" {
 		tr.Album.Name = s.Album
-	}
-	if tr.Album.TagArtist == "" {
-		tr.Album.TagArtist = s.AlbumArtist
 	}
 	if tr.Duration <= 0 {
 		tr.Duration = s.Duration.Milliseconds()
@@ -570,10 +555,21 @@ func (a *app) pumpDownload() {
 	})
 }
 
-// downloadProgressShown reports whether how far the song downloading has
-// come is on screen: on the downloads page, or in the queue's window.
-func (a *app) downloadProgressShown() bool {
+// downloadProgressOnPage reports whether how far the song downloading has
+// come is shown on the page itself, under the downloads' header, or in the
+// queue's window.
+func (a *app) downloadProgressOnPage() bool {
 	return a.dl.view.open || a.route.page == pageDownloads && !a.nowPlaying
+}
+
+// downloadProgressShown reports whether how far the song downloading has
+// come is on screen: on the page, in the queue's window, or in the chip
+// beside the toasts, which the window shows while one downloads.
+func (a *app) downloadProgressShown() bool {
+	if a.downloadProgressOnPage() {
+		return true
+	}
+	return a.dl.queue.running != nil && a.win != nil && a.win.IsVisible()
 }
 
 // finishDownload lists what arrived, or says why it did not, and starts the
@@ -611,6 +607,10 @@ func (a *app) finishDownload(item download.Item, err error) {
 		} else {
 			a.toast = "已下载：" + item.Track.Name
 		}
+		// Where it went, with a link to it (the user, 2026-12-05).
+		path := item.Path
+		a.toastAction = "打开文件夹"
+		a.toastDo = func() { mygo.Shell.ShowItemInFolder(path) }
 	case errors.Is(err, context.Canceled):
 		a.toast = "已取消下载"
 	case errors.Is(err, netease.ErrNoCopyright):
@@ -694,7 +694,6 @@ func downloadFileTrack(s local.Song, artDir string) netease.Track {
 	if tr.Album.Name == "" {
 		tr.Album.Name = "未知专辑"
 	}
-	tr.Album.TagArtist = s.AlbumArtist
 	if cover := downloadCover(s, artDir); cover != "" {
 		tr.Album.PicURL = cover
 	}
@@ -759,6 +758,11 @@ func (a *app) downloadedSongActions(tr *netease.Track) [][]menuAction {
 		{{label: "在文件夹中显示", icon: iconFolder, do: func() { mygo.Shell.ShowItemInFolder(tr.LocalPath) }}},
 	}
 	groups = append(groups, append([]menuAction{{label: "下载歌词", icon: iconLyrics, do: func() { a.openLyricDownload(song) }}}, a.ownLyricsActions(song)...))
+	// A file of the listener's own, which NetEase may know the lyrics of
+	// (local_lyrics.go).
+	if acts := a.netLyricsActions(song); len(acts) > 0 {
+		groups = append(groups, acts)
+	}
 	if tr.LocalPath != "" {
 		groups = append(groups, a.ownCoverActions(ownSongKey(tr.LocalPath), tr.LocalPath))
 	}

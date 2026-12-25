@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"encoding/json"
 	"image"
 	"image/png"
@@ -118,6 +117,26 @@ func TestGlowFrames(t *testing.T) {
 	settle("glow-lyric")
 }
 
+// withinTolerance reports whether two frames of the same size look the same:
+// no pixel differs by more than tol on any channel. It is how a layer that
+// draws nothing is checked, where the alpha that draws nothing still paints a
+// value of one in 255.
+func withinTolerance(a, b *image.RGBA, tol uint8) bool {
+	if !a.Bounds().Eq(b.Bounds()) {
+		return false
+	}
+	for i := 0; i < len(a.Pix); i++ {
+		d := int(a.Pix[i]) - int(b.Pix[i])
+		if d < 0 {
+			d = -d
+		}
+		if d > int(tol) {
+			return false
+		}
+	}
+	return true
+}
+
 // Nothing glows ahead of the singer, regardless of font metrics or other playback-view effects.
 func TestGlowOnlyWhereSung(t *testing.T) {
 	line := lyrics.Line{At: time.Second, End: 9 * time.Second, Text: "Why do the stars", Timed: true, Words: []lyrics.Word{
@@ -129,17 +148,19 @@ func TestGlowOnlyWhereSung(t *testing.T) {
 		tt := ui.NewTester(func(c *ui.Context) {
 			c.Root().Background(ui.RGB(0, 0, 0))
 			ui.Box(c).Absolute().Left(20).Top(20).Width(500).Height(100).Children(func() {
-				a.lineGlow(c, line, 3*time.Second, linesStyle{size: 40, weight: 800, lineHeight: 1.25})
+				a.lineGlow(c, line, 3*time.Second, linesStyle{size: 40, weight: 800, lineHeight: 1.25}, 500)
 			})
 		}, 600, 160)
 		return tt.Image()
 	}
 	actual := frame(line)
-	// Removing words that have not started must leave the glow layer identical.
-	// Both renders use the same font and geometry, without a guessed split pixel.
+	// Words that have not started keep their place in the run, so that the light
+	// breaks where the words do, but draw nothing: taking them out of the lyric
+	// must leave the frame as it was, bar the alpha that still counts as none
+	// (the user, 2026-12-07).
 	line.Words = line.Words[:1]
 	expected := frame(line)
-	if !bytes.Equal(actual.Pix, expected.Pix) {
+	if !withinTolerance(actual, expected, 3) {
 		t.Fatal("words that have not started changed the glow layer")
 	}
 	lit := false

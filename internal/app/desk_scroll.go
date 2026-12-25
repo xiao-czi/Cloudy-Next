@@ -142,6 +142,16 @@ func (a *app) deskScrollDraw(c *ui.Context, m deskMain, l deskScrollLaid, off fl
 							Absolute().Left(width * float32(math.Cos(turn))).Top(width * float32(math.Sin(turn)))
 					}
 				}
+				if a.settings.LyricKaraoke {
+					// The line waiting, and the light that has reached along
+					// it, as the line still does (karaoke.go): the cut runs
+					// with the slide, inside its box.
+					lay("ink", func(g deskGlyph) ui.Color { return deskFaded(look.unsung, fade(g)) }).Absolute().Left(0).Top(0)
+					karaokeWipe(c, "lit", l.w, l.h, l.sung, func() {
+						lay("litink", func(g deskGlyph) ui.Color { return deskFaded(look.sung, fade(g)) }).Absolute().Left(0).Top(0)
+					})
+					return
+				}
 				lay("ink", func(g deskGlyph) ui.Color {
 					col := look.sung
 					if g.from < len(l.colors) {
@@ -427,8 +437,13 @@ const deskSlideEase = 280 * time.Millisecond
 // dead (1.3.10 test.4). Near the ends the way eases in and out over a
 // stretch of the room, and the slide follows it over deskSlideEase.
 func (a *app) deskSlide(c *ui.Context, text string, want, run, room float32) (float32, bool) {
+	return a.slideOn(&a.deskSlider, c, text, want, run, room)
+}
+
+// slideOn is deskSlide for the line slid as s says: the taskbar lyrics'
+// lines slide so too.
+func (a *app) slideOn(s *deskSlideState, c *ui.Context, text string, want, run, room float32) (float32, bool) {
 	target := softClamp(want, run, min(room*0.25, run/2))
-	s := &a.deskSlider
 	now := c.Now()
 	if s.line != text || s.at.IsZero() || now.Sub(s.at) > time.Second {
 		*s = deskSlideState{line: text, off: target, at: now}

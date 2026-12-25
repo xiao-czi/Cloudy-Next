@@ -69,6 +69,7 @@ type download struct {
 	// song, and jumpFails counts the connections ahead that failed.
 	base      context.Context
 	url       string
+	headers   map[string]string
 	ahead     *fetcher
 	a0, a1    int64
 	noJump    bool
@@ -127,8 +128,15 @@ const (
 // that keep keeps once it has all come in: or into memory, without one.
 func startDownload(url string, size int64, part *os.File,
 	keep func(string, int64) (string, bool), settle func(string)) *download {
+	return startDownloadWithHeaders(url, nil, size, part, keep, settle)
+}
+
+// startDownloadWithHeaders is startDownload with headers sent on every
+// request for the audio, as plugin sources need for Referer and User-Agent.
+func startDownloadWithHeaders(url string, headers map[string]string, size int64, part *os.File,
+	keep func(string, int64) (string, bool), settle func(string)) *download {
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &download{size: size, cancel: cancel, users: 2, base: ctx, url: url}
+	d := &download{size: size, cancel: cancel, users: 2, base: ctx, url: url, headers: headers}
 	d.cond.L = &d.mu
 	switch {
 	case part != nil:
@@ -312,7 +320,12 @@ func (d *download) fetch(ctx context.Context, f *fetcher, from int64) {
 			finish(err)
 			return
 		}
-		req.Header.Set("User-Agent", netease.UserAgent)
+		for k, v := range d.headers {
+			req.Header.Set(k, v)
+		}
+		if req.Header.Get("User-Agent") == "" {
+			req.Header.Set("User-Agent", netease.UserAgent)
+		}
 		want := http.StatusOK
 		if at > 0 {
 			req.Header.Set("Range", "bytes="+strconv.FormatInt(at, 10)+"-")
@@ -1522,7 +1535,7 @@ func (s *spectrum) feed(at int64, stereo []float32) {
 	if on && s.an.Load() == nil {
 		s.an.Store(newAnalyzer(s.rate))
 	}
-	if on {
+	if on || beatTracking.Load() {
 		// The tempo follows the sound as it is decoded.
 		s.follow(stereo, at)
 	}

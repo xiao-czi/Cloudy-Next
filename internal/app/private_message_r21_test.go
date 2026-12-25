@@ -193,8 +193,10 @@ func TestPrivateScrolledContactReopen(t *testing.T) {
 	a.openPrivateMessages(nil)
 	tt.Frame()
 	tt.Advance(50 * time.Millisecond)
-	if after, ok := tt.Find("私信"); !ok || after.W <= before.W || chat.draft != "keep draft" || !tt.Focused("私信内容") {
-		t.Fatal("quick reversal did not grow the pane or preserve focus and draft")
+	// A glazed pane comes back by fading in where it is, its box whole all the
+	// way (dialogFlies): the box says nothing of the reversal.
+	if after, ok := tt.Find("私信"); !ok || after != before || chat.draft != "keep draft" || !tt.Focused("私信内容") {
+		t.Fatal("quick reversal did not come back or preserve focus and draft")
 	}
 	a.requestPrivateClose()
 	tt.Frame()

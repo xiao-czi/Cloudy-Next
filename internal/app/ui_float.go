@@ -137,6 +137,7 @@ func (a *app) applyDeskLyrics() {
 	}
 	a.desk.through = false
 	a.deskWin.SetIgnoreMouseEvents(s.DeskLyrics && s.DeskLock)
+	a.applyDeskNoCapture()
 	if !s.DeskLyrics || !s.DeskLock {
 		a.showDeskUnlock(false) // unlocked, at once rather than on the clock
 	}
@@ -167,6 +168,18 @@ func (a *app) applyDeskLyrics() {
 	} else {
 		a.stopDeskWatch()
 		a.dropFloat(&a.deskWin)
+	}
+}
+
+// applyDeskNoCapture keeps the desktop lyrics out of what is recorded of the
+// screen, as the listener asks (DeskNoCapture): OBS, a recorder or a
+// screenshot shows what is behind them instead (desk_capture_windows.go).
+func (a *app) applyDeskNoCapture() {
+	if a.deskWin == nil {
+		return
+	}
+	if !setNoCapture(a.deskWin.NativeHandle(), a.settings.DeskNoCapture) && a.settings.DeskNoCapture {
+		a.toast = "这台 Windows 藏不住窗口（需要 Windows 10 2004 及以上）"
 	}
 }
 
@@ -409,6 +422,7 @@ func (a *app) floatTheme(c *ui.Context) {
 var deskStyles = []struct{ id, label string }{
 	{"glass", "深色胶囊"},
 	{"light", "浅色胶囊"},
+	{"auto", "跟随系统"},
 	{"outline", "白字描边"},
 	{"color", "彩色描边"},
 	{"plain", "无背景"},
@@ -422,6 +436,17 @@ type deskLook struct {
 
 // deskLookOf returns the colors of a style, in the color of what plays.
 func (a *app) deskLookOf(id string) deskLook {
+	switch id {
+	case "auto":
+		// 跟随系统: the dark capsule on a dark desktop, the light one on a
+		// light (the user, 2026-12-05). The theme is the system's where the
+		// listener lets it be.
+		if a.pal.dark {
+			id = "glass"
+		} else {
+			id = "light"
+		}
+	}
 	lamp := a.pal.accent
 	if c, ok := deskColorOf(a.settings.DeskColor); ok {
 		lamp = c
@@ -440,8 +465,12 @@ func (a *app) deskLookOf(id string) deskLook {
 	}
 	switch id {
 	case "light":
-		return deskLook{pill: ui.RGBA(250, 250, 252, 0.94), sung: lamp.Mix(ui.RGB(0, 0, 0), 0.25),
-			unsung: ui.RGBA(20, 20, 24, 0.48), second: ui.RGBA(20, 20, 24, 0.6)}
+		// On white, the light runs in the color itself, out of a grey light
+		// enough that where it has got to reads as lit: a dark shade of the
+		// color, as this was, was next to the grey it followed, and the line
+		// looked one color from end to end, cut where the voice was.
+		return deskLook{pill: ui.RGBA(250, 250, 252, 0.94), sung: lamp,
+			unsung: ui.RGBA(20, 20, 24, 0.4), second: ui.RGBA(20, 20, 24, 0.5)}
 	case "outline":
 		return deskLook{sung: lamp.Mix(white, 0.45), unsung: white, second: white, edge: ui.RGBA(0, 0, 0, 0.82)}
 	case "color":
@@ -503,8 +532,16 @@ func (a *app) deskView(c *ui.Context) {
 	// Letting the pointer through, the window may hear of it leaving late.
 	over := root.Hovered() && !a.desk.through
 	a.desk.over = over
+	// The capsule's bar lights under the pointer (desk_bar.go), which takes
+	// it to move along the song rather than to move the lyrics.
+	px, py, in := root.PointerPosition()
+	a.desk.seek.hot = over && in && inDeskBar(a.deskBarRect(), px, py)
 	if over && !s.DeskLock {
-		root.Cursor(ui.CursorGrab)
+		cur := ui.CursorGrab
+		if a.desk.seek.hot {
+			cur = ui.CursorPointer
+		}
+		root.Cursor(cur)
 	}
 	a.deskDraggable(root).Children(func() {
 		if s.DeskVertical {
@@ -516,7 +553,7 @@ func (a *app) deskView(c *ui.Context) {
 		a.desk.bodyAt = body.LayoutBounds()
 		if look.pill.A > 0 {
 			body.Padding(10, 28)
-			a.deskPill(body, look.pill, align)
+			a.deskPill(body, look, align)
 		}
 		if o := a.deskOpacity(); o < 1 {
 			body.Opacity(o)
@@ -779,7 +816,7 @@ func (a *app) deskColumn(c *ui.Context, key int, pieces []deskPiece, color func(
 // deskNextChange returns how long until the desktop lyrics show something
 // else: the next line, the next word to light, or a frame while one lights.
 func (a *app) deskNextChange(lines []lyrics.Line, pos time.Duration) time.Duration {
-	const frame = 40 * time.Millisecond
+	const frame = 16 * time.Millisecond
 	wait := time.Second
 	cur := lyrics.Index(lines, pos)
 	if cur+1 < len(lines) {
@@ -796,8 +833,22 @@ func (a *app) deskNextChange(lines []lyrics.Line, pos time.Duration) time.Durati
 			}
 		}
 	}
+	if cur >= 0 && a.settings.LyricKaraoke && len(lines[cur].Words) > 0 {
+		// The fill runs across the line whatever lights the words: with 逐字高亮
+		// off the window took no frames between one line and the next, and the
+		// light sat still, then jumped (the user, 2026-12-05).
+		if pos < lineSungEnd(lines[cur]) {
+			return frame
+		}
+	}
 	if sp := a.pl.Speed(); sp > 0 {
 		wait = time.Duration(float64(wait) / sp)
+	}
+	if a.deskBarShown() && a.pl.Playing() {
+		// The bar along the capsule's foot moves as the song does: drawn
+		// again as it goes a little, rather than once a second and then
+		// jumping (desk_bar.go).
+		wait = min(wait, 100*time.Millisecond)
 	}
 	// Just after the change, not just before it.
 	return max(wait+10*time.Millisecond, frame)
@@ -876,6 +927,27 @@ func (a *app) deskLine(c *ui.Context, key, text string, words []lyrics.Word, pos
 			}
 		}
 		var line ui.Element
+		if byWord && a.settings.LyricKaraoke && !wrap {
+			widths := a.widthsOf(c, a.deskFamily(), words, size, 800)
+			reach, wide := karaokeReach(widths, words, pos), karaokeLineWidth(widths)
+			// A line set is not its words end to end: the spaces between runs
+			// and the shaping of the whole measure differently, and a lit copy
+			// laid out to the sum of them came out narrower than the words it
+			// lay over, its cut falling between two of the same word, which
+			// showed at the edge as a doubled letter (the user, 2026-12-05).
+			real, h := a.widthOf(c, a.deskFamily(), text, size, 800)
+			// The line, waiting, and the light that has reached along it
+			// (karaoke.go): the sweep the desktop lyrics have always had, and
+			// the one the play page may be set to follow (the user, 2026-12-05).
+			lay("words", flat(look.unsung)).Absolute().Left(0).Top(0)
+			if real > 0 && wide > 0 {
+				reach, wide = reach*real/wide, real
+			}
+			karaokeWipe(c, "karaoke", wide, h*1.5, reach, func() {
+				lay("lit", flat(look.sung)).Absolute().Left(0).Top(0)
+			})
+			return
+		}
 		switch {
 		case byWord && a.settings.DeskWords:
 			line = lay("words", func(wd lyrics.Word) ui.Color { return look.unsung.Mix(look.sung, wordLit(wd, pos)) })

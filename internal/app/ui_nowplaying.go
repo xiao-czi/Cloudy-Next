@@ -345,20 +345,13 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 		// Calm, the room under the column for the lyrics' tools is gone.
 		foot := lerp(npRowFoot, npCalmFoot, lay)
 		padX := npSideX(w)
-		// The comments, out, take their room from the pane's right, where
-		// the window has it to spare — when they are out, rather than as
-		// they come out: narrowed a little each frame, the pane laid every
-		// line of the lyrics out again, and blurred it again, all through
-		// the half second the drawer took (the user, 2026-12-06: the page
-		// stuttered as the comments opened).
-		padR := padX
-		if a.npCommentsOut() {
-			padR += npDrawerRoom(w)
-		}
-		a.more.npPaneW = w - padX - padR - side - npGapX(w)
+		// The comments, out, come over the pane rather than take its room:
+		// the lyrics keep the width, and the lines, they had without them
+		// (#463).
+		a.more.npPaneW = w - 2*padX - side - npGapX(w)
 		tabs := npTabsRow(c, w)
 		npFade(reveal(tabs, pointerIn), npCalmFade(calm)).Children(func() { a.paneTabs(c, tabs) })
-		row := ui.Row(c.Key("np-row")).Grow(1).Padding(0, padR, foot, padX).Gap(npGapX(w)).AlignItems(ui.Stretch)
+		row := ui.Row(c.Key("np-row")).Grow(1).Padding(0, padX, foot, padX).Gap(npGapX(w)).AlignItems(ui.Stretch)
 		row.Children(func() {
 			var coverTop float32
 			var volume ui.Element
@@ -469,6 +462,12 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 				scrub := a.scrubber(c.Key("np-scrub"), &a.npScrub, white.Alpha(0.18), white.Alpha(0.9), 16, accent.Mix(white, 0.35))
 				a.npSpot.scrub = scrub.LayoutBounds()
 				a.flown(scrub)
+				if calm < 1 {
+					// The times by the progress turn over on their own, not only
+					// as the next line of the lyrics comes or the pointer moves
+					// (#602); folded up, calm, there are none to turn.
+					a.tickTimes(c, true)
+				}
 				// As tall with the quality's badge as without it: the badge goes
 				// while the next song loads, and the column would move with it.
 				a.npFold(c, "np-times", calm, func() {
@@ -528,14 +527,18 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 				// with the pointer, so they sit out of the flow, never over it.
 				b := pane.LayoutBounds()
 				// It stays put as the view calms: the lyrics would slide.
-				if b.H > 0 && coverTop > 0 && calm == 0 {
+				switch {
+				case b.H <= 0 || coverTop <= 0:
+					c.AnimationFrame() // not laid out yet: the next frame places it
+				case calm == 0:
 					if top := max(coverTop-b.Y, npTabsHeight+8); top != a.npPaneTop {
 						a.npPaneTop = top
 						c.AnimationFrame()
 					}
-				} else {
-					c.AnimationFrame() // not laid out yet: the next frame places it
 				}
+				// Calm, it keeps where it was and asks for nothing: it asked
+				// for a frame each frame, at the display's rate for as long as
+				// the view was calm, and every glass over it blurred anew (#550).
 				// Eased: going over to the card or back moves the cover's top,
 				// which the lyrics would follow in one jump.
 				ui.Box(c).Height(pane.AnimateTo("pane-top", a.npPaneTop, ui.Animation{Duration: 300 * time.Millisecond, Ease: motionEase}))
@@ -845,7 +848,7 @@ func (a *app) servedHiRes() bool {
 // stageBar is the slim bar along the foot of the stage: what plays, where
 // it is, and the controls.
 func (a *app) stageBar(c *ui.Context, tr *netease.Track, art *artwork, accent ui.Color, calm float32) {
-	a.tickTimes(c)
+	a.tickTimes(c, false)
 	pl := a.pl
 	ui.Column(c).Padding(0, 48, 28, 48).Gap(10).Children(func() {
 		a.scrubber(c.Key("stage-scrub"), &a.npScrub, white.Alpha(0.18), white.Alpha(0.9), 14, accent.Mix(white, 0.35))
@@ -931,7 +934,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 		return lyricToolsPlain
 	}
 	shift := a.lyricShift(tr.ID)
-	pos := pl.Position() + shift
+	pos := a.lyricNow(c.Now())
 	cur := lyrics.Index(lines, pos)
 	// Redraw as the next line begins.
 	if pl.Playing() && cur+1 < len(lines) {
@@ -1172,14 +1175,18 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 							// box so that it sits at their top, in the width they
 							// wrap in (the user, 2026-12-07).
 							if glows && a.lyricFill() != "sweep" {
-								a.lineGlow(c, l, pos, st)
+								a.lineGlow(c, l, pos, st, lyricRoom(view, st)-24)
 							}
-							if len(l.Words) > 0 {
+							if len(l.Words) > 0 && l.Timed {
 								// The line sung lights up word by word as it is sung.
 								// Every line of words is built the same, lit or not:
 								// the line coming in turned from one text into
 								// a run per word, laid out anew, and the
 								// lyrics hitched as they moved on (a viewer, 1.3.1).
+								// A line whose words are spread over it, the lyric
+								// giving whole lines only, fills only when
+								// 无逐字歌词时仍填充 is on; off, it lights whole, as
+								// with 丝滑滚动 关 (the user, 2026-12-13).
 								drawWords := func(key any, color func(int) ui.Color) {
 									ui.RichText(c.Key(key)).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(-0.4).Children(func() {
 										for wi, wd := range l.Words {
@@ -1196,6 +1203,7 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 								// measured, its widths of use to the fill alone:
 								// shaping every line's words each frame was the
 								// list's cost as it scrolled.
+								paintSweep := false
 								if on && a.settings.LyricKaraoke {
 									widths := a.widthsOf(c, a.lyricFamily(), l.Words, st.size, st.weight)
 									reach := karaokeReach(widths, l.Words, pos)
@@ -1216,10 +1224,17 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 									// row (the user, 2026-12-06).
 									room := lyricRoom(view, st) - 24
 									if fill == "sweep" {
+										// The sweep paints from the live position
+										// in a Draw callback, only repainting
+										// the line frame by frame (np_sweep.go).
+										if plan := a.npSweepPlanFor(c, l, st, room); plan != nil {
+											a.npSweepPlace(c, l, st, plan, glows)
+											paintSweep = true
+										}
 										// A line with words sweeps word by word; one the
 										// lyric timed whole sweeps across its letters at
 										// the line's own pace (the user, 2026-12-06).
-										if !a.karaokeSweep(c, l, st, room, pos, glows) && !a.karaokeSweepText(c, l, st, room, pos, glows) {
+										if !paintSweep && !a.karaokeSweep(c, l, st, room, pos, glows) && !a.karaokeSweepText(c, l, st, room, pos, glows) {
 											a.karaokeGlyphs(c, l.Words, widths, reach, st)
 										}
 									} else {
@@ -1233,7 +1248,7 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 										return white.Alpha(0.38 + 0.62*wordLit(l.Words[wi], pos))
 									})
 								}
-								if on && pl.Playing() {
+								if on && pl.Playing() && !paintSweep {
 									// The line sung is cut by the frame it is drawn
 									// in: at twenty-five a second it read as steps,
 									// and sixteen a frame still stood under what the
@@ -1241,24 +1256,39 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 									// rate chosen says how often (frame_rate.go).
 									a.animationFrame(c)
 								}
-							} else if on && a.settings.LyricKaraoke && a.lyricFill() != "off" {
+							} else if on && a.noWordsFill() {
 								// A line the lyric gives no words for fills too, its
 								// letters lit across the line's own span; without
 								// that it showed whole the moment it began. The sweep
 								// cuts it the same way, where it cannot break it into
 								// words (the user, 2026-12-06).
-								if a.lyricFill() != "sweep" || !a.karaokeSweepText(c, l, st, lyricRoom(view, st)-24, pos, glows) {
+								if a.lyricFill() == "sweep" {
+									if plan := a.npSweepTextPlanFor(c, l, st, lyricRoom(view, st)-24); plan != nil {
+										a.npSweepPlace(c, l, st, plan, glows)
+									} else {
+										wide, _ := a.widthOf(c, a.lyricFamily(), l.Text, st.size, st.weight)
+										span := max(0.05, (l.End - l.At).Seconds())
+										at := clamp01(float32((pos - l.At).Seconds() / span))
+										a.karaokeGlyphsOf(c, l.Text, wide, wide*at, st)
+									}
+								} else {
 									wide, _ := a.widthOf(c, a.lyricFamily(), l.Text, st.size, st.weight)
 									span := max(0.05, (l.End - l.At).Seconds())
 									at := clamp01(float32((pos - l.At).Seconds() / span))
 									a.karaokeGlyphsOf(c, l.Text, wide, wide*at, st)
 								}
-								ui.Text(c, l.Text).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(-0.4).TextColor(white)
+								// The run lights the line itself, dim and lit; a white copy over it lit the whole line at once and the fill was never seen (the user, 2026-12-13).
 							} else {
 								// 整句一起出来（丝滑滚动关）：句子被拆成整行，没有词
 								// 可扫，上面两条分支都接不住它，整页歌词于是空了；这一
 								// 行该整句一亮到底（the user, 2026-12-08）. 光在上面
 								// 已经铺过，这里只管字.
+								// 丝滑滚动是扫光时，这一行既没进扫光（无逐字歌词时
+								// 仍填充关着）也没在上面铺光，光得在这里补上，不然
+								// 整行只有字、没有柔光（the user, 2026-12-17）。
+								if glows && a.lyricFill() == "sweep" {
+									a.lineGlow(c, l, pos, st, lyricRoom(view, st)-24)
+								}
 								ui.Text(c.Key("whole"), l.Text).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(-0.4).TextColor(white)
 							}
 							// The sweep lights its rows itself, laid out with

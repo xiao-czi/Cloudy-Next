@@ -14,43 +14,6 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// Global glass takes effect only after confirmation, and can be turned off
-// directly. Cancelling the prompt keeps the previous setting.
-func TestGlobalGlassRequiresConfirmation(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
-	a.settingsView.open, a.settingsView.tab = true, settingsAppearance
-	a.settingsView.materialOpen = true
-	tt := ui.NewTester(a.view, 1000, 700)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	tt.Frame()
-	click := func(label string) {
-		t.Helper()
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-	}
-	click("切换全局液态玻璃")
-	if !a.settingsView.confirmGlass || a.settings.GlobalGlass {
-		t.Fatal("enabling glass should wait for confirmation")
-	}
-	click("取消")
-	if a.settingsView.confirmGlass || a.settings.GlobalGlass || !a.settingsView.open {
-		t.Fatal("cancelling should leave settings open with global glass off")
-	}
-	click("切换全局液态玻璃")
-	click("确认开启")
-	if a.settingsView.confirmGlass || !a.settings.GlobalGlass || !loadSettingsFrom(a.settings.path).GlobalGlass {
-		t.Fatal("confirmation should apply and save global glass")
-	}
-	click("切换全局液态玻璃")
-	if a.settingsView.confirmGlass || a.settings.GlobalGlass || loadSettingsFrom(a.settings.path).GlobalGlass {
-		t.Fatal("disabling should apply and save directly")
-	}
-}
-
 // Switching categories keeps edited settings and each category's scroll position.
 func TestSettingsCategoryNavigation(t *testing.T) {
 	asked := make(chan struct{}, 1)

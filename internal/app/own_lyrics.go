@@ -66,10 +66,17 @@ func readOwnLyrics(dir string, t netease.Track) []lyrics.Line {
 	return lyrics.FromText(string(b))
 }
 
-// useOwnLyrics has the player take a song's own lyrics before any other.
+// useOwnLyrics has the player take a song's own lyrics before any other,
+// and after them NetEase's, borrowed for a file of the listener's own that
+// has none (local_lyrics.go).
 func (a *app) useOwnLyrics() {
-	dir := a.ownLyricsDir()
-	player.OwnLyrics = func(t netease.Track) []lyrics.Line { return readOwnLyrics(dir, t) }
+	dir, net := a.ownLyricsDir(), a.netLyricsDir()
+	player.OwnLyrics = func(t netease.Track) []lyrics.Line {
+		if lines := readOwnLyrics(dir, t); len(lines) > 0 {
+			return lines
+		}
+		return readBorrowedLyrics(net, t)
+	}
 }
 
 // hasOwnLyrics reports whether lyrics of the listener's own are kept for t.
@@ -88,7 +95,7 @@ var chooseLyricsFile = func(parent *mygo.Window) ([]string, error) {
 		Parent:      parent,
 		Title:       "选择歌词文件",
 		ButtonLabel: "使用",
-		Filters:     []mygo.FileFilter{{Name: "歌词", Extensions: []string{"lrc", "txt"}}},
+		Filters:     []mygo.FileFilter{{Name: "歌词", Extensions: []string{"lrc", "yrc", "txt"}}},
 	})
 }
 
@@ -109,8 +116,9 @@ func (a *app) ownLyricsActions(t netease.Track) []menuAction {
 	return acts
 }
 
-// pickOwnLyrics asks for an .lrc file and keeps it as t's lyrics. The
-// dialog waits for the main thread, which shows it: it is asked off it.
+// pickOwnLyrics asks for a lyrics file, .lrc or word-timed .yrc, and keeps
+// it as t's lyrics. The dialog waits for the main thread, which shows it: it
+// is asked off it.
 func (a *app) pickOwnLyrics(t netease.Track) {
 	win, dir := a.win, a.ownLyricsDir()
 	go func() {

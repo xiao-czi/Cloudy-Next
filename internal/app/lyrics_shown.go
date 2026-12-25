@@ -9,9 +9,11 @@ import (
 // shownCache is the song's lyrics without their credits, kept while the
 // player holds the same lines, not to sift them every frame.
 type shownCache struct {
-	from  *lyrics.Line
-	n     int
-	lines []lyrics.Line
+	from   *lyrics.Line
+	n      int
+	name   string
+	artist string
+	lines  []lyrics.Line
 }
 
 // shownLyrics are the lyrics of the song playing as Now Playing and the
@@ -27,10 +29,14 @@ func (a *app) shownLyrics() ([]lyrics.Line, bool) {
 	if !a.settings.HideCredits || len(lines) == 0 {
 		return lines, loaded
 	}
+	var name, artist string
+	if tr := a.pl.Current(); tr != nil {
+		name, artist = tr.Name, tr.ArtistNames()
+	}
 	sc := &a.shownLines
-	if sc.from != &lines[0] || sc.n != len(lines) {
-		sc.from, sc.n = &lines[0], len(lines)
-		sc.lines = withoutCredits(lines)
+	if sc.from != &lines[0] || sc.n != len(lines) || sc.name != name || sc.artist != artist {
+		sc.from, sc.n, sc.name, sc.artist = &lines[0], len(lines), name, artist
+		sc.lines = withoutCredits(lines, name, artist)
 	}
 	return sc.lines, loaded
 }
@@ -57,10 +63,31 @@ func pureMusic(lines []lyrics.Line) bool {
 
 // withoutCredits returns lines without the credits among them. Lyrics that
 // are only credits are left as they are: better than none.
-func withoutCredits(lines []lyrics.Line) []lyrics.Line {
+//
+// A set may sign its lyric with the song's name and artists where no colon
+// tells it is a credit ("Wake （Live） - Hillsong Young & Free"), so the
+// lines at the head that name the artists on one side of a dash go too —
+// head being the run before the first line sung, where a set puts its
+// credits and where the lyric itself does not begin (the user, 2026-12-08:
+// the line showed lit over the intro, and the dots stood under it).
+func withoutCredits(lines []lyrics.Line, name, artist string) []lyrics.Line {
 	out := make([]lyrics.Line, 0, len(lines))
-	for _, l := range lines {
-		if !lyrics.IsCredit(l.Text) {
+	head := true
+	for i, l := range lines {
+		text := strings.TrimSpace(l.Text)
+		credit := lyrics.IsCredit(text)
+		if !credit && head {
+			// The artists alone, or the song's name with them on either
+			// side of the dash; and the name on a line of its own, there
+			// when the artists follow it.
+			credit = lyrics.CreditOf(text, artist) ||
+				(name != "" && lyrics.SameText(text, name) && i+1 < len(lines) &&
+					lyrics.CreditOf(strings.TrimSpace(lines[i+1].Text), artist))
+		}
+		if text != "" && !credit {
+			head = false
+		}
+		if !credit {
 			out = append(out, l)
 		}
 	}

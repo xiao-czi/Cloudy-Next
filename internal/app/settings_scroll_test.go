@@ -22,7 +22,7 @@ func TestSettingsScrollKeepsDirectText(t *testing.T) {
 	if !ok {
 		t.Fatal("settings viewport missing")
 	}
-	tt.Scroll(pane.X+50, pane.Y+pane.H/2, 0, 320)
+	tt.Scroll(pane.X+50, pane.Y+pane.H/2, 0, 620)
 	tt.Advance(time.Second)
 	tt.Frame()
 	if a.settingsView.scroll[settingsAppearance].Y <= 24 {
@@ -50,7 +50,7 @@ func TestSettingsScrollKeepsDirectText(t *testing.T) {
 	if a.settings.BarSpin == before {
 		t.Fatal("scrolled switch did not toggle")
 	}
-	tt.Scroll(pane.X+50, pane.Y+pane.H/2, 0, -1000)
+	tt.Scroll(pane.X+50, pane.Y+pane.H/2, 0, -2000)
 	tt.Advance(time.Second)
 	tt.Frame()
 	if a.settingsView.scroll[settingsAppearance].Y != 0 {

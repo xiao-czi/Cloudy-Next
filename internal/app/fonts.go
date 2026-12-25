@@ -182,6 +182,36 @@ func (a *app) loadFontOf(id string) {
 	a.fontsLoaded[f.id] = true
 }
 
+// dropMissingFonts leaves the fonts whose files are not beside the app for
+// the default: the exe taken to a folder of its own, as a portable copy is,
+// carries no resources with it, and a family nothing registered would be
+// drawn by whatever the system falls back to.
+func (a *app) dropMissingFonts() {
+	dir, err := mygo.App.Path(mygo.PathResources)
+	if err != nil {
+		return
+	}
+	missing := func(id string) bool {
+		f := fontOf(id)
+		if len(f.files) == 0 {
+			return false
+		}
+		return !fileExists(filepath.Join(dir, "fonts", f.files[0]))
+	}
+	if missing(a.settings.Font) {
+		log.Printf("font %s: not beside the app, the default is used", a.settings.Font)
+		a.settings.Font = ""
+	}
+	if missing(a.settings.LyricFont) {
+		log.Printf("font %s: not beside the app, the default is used", a.settings.LyricFont)
+		a.settings.LyricFont = ""
+	}
+	if missing(a.settings.DeskFont) {
+		log.Printf("font %s: not beside the app, the default is used", a.settings.DeskFont)
+		a.settings.DeskFont = ""
+	}
+}
+
 // fontChoices returns the fonts this computer can show, read once.
 func (a *app) fontChoices() []uiFont {
 	if a.fontList != nil {

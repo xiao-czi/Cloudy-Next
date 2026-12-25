@@ -34,6 +34,12 @@ type suggestion struct {
 
 // suggest asks for suggestions for q, once typing pauses.
 func (a *app) suggest(q string) {
+	if a.hasPluginSource() {
+		// NetEase suggestions would link to NetEase pages while a plugin
+		// source is active; skip them.
+		a.dismissSuggestions()
+		return
+	}
 	s := &a.suggestions
 	if q == s.query {
 		return

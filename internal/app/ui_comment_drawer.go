@@ -10,9 +10,8 @@ import (
 
 // The comments of Now Playing have no tab of their own: the comments
 // button by the heart brings them out from the right in a drawer of
-// glass, over whatever pane shows, and the lyrics beside the cover make
-// room for it where the window is wide enough; the button again, or the
-// cross on the drawer, puts them away.
+// glass, over the pane, which keeps its width and its lines where they
+// were; the button again, or the cross on the drawer, puts them away.
 
 // npDrawerW is how wide the drawer is, at most.
 const npDrawerW = 404
@@ -23,16 +22,6 @@ var npDrawerMove = ui.Animation{Spring: ui.SpringOptions{Duration: 480 * time.Mi
 // npDrawerWidth is how wide the drawer is in a view w wide.
 func npDrawerWidth(w float32) float32 {
 	return min(npDrawerW, max(300, w*0.36))
-}
-
-// npDrawerRoom is how much more room the pane beside the cover leaves at
-// its right in a view w wide, the drawer out, to stay clear of it: none in
-// a window too narrow to spare it, where the drawer goes over the pane.
-func npDrawerRoom(w float32) float32 {
-	if w < 1100 {
-		return 0
-	}
-	return max(0, npDrawerWidth(w)+48-npSideX(w))
 }
 
 // commentDrawer is the drawer of tr's comments, as far out as a.npDrawer
@@ -71,11 +60,21 @@ func (a *app) drawComments(c *ui.Context, l commentDrawerLook) {
 	if l.still {
 		slide = 0
 	}
+	// It goes out as one drawing, moved: built again at each of the thirty
+	// places it slides through, the glass over the page and every row of
+	// comments under it were drawn again each frame, and the page it came
+	// over stuttered for the half second it took (the user, 2026-12-06).
+	// Moved, the drawing holds what it painted, and the frames only put it
+	// where it is. It keeps its glass on the way: tinted where it moved, it
+	// showed no glass at all while it came in (the user, 2026-12-06).
 	drawer := ui.Column(c.Key(l.key)).Absolute().Top(l.top).Bottom(l.bottom).Width(l.w).
-		Right(16-slide).Padding(20, 14, 0, 20).Opacity(clamp01(l.k*1.6) * l.opacity).Label("评论").TextColor(a.cmInk())
+		Right(16).Translate(slide, 0).Padding(20, 14, 0, 20).Opacity(clamp01(l.k*1.6) * l.opacity).Label("评论").TextColor(a.cmInk())
+	if slide > 0.5 && !l.still {
+		drawer.Cache()
+	}
 	a.paneSurfaceAt(drawer, 26, false, l.w, sceneMenu)
-	if !l.out {
-		// Going back, it takes no clicks.
+	if !l.out || l.k < 0.98 {
+		// Going back, or on its way out, it takes no clicks.
 		drawer.PassThrough()
 	}
 	drawer.Children(func() {

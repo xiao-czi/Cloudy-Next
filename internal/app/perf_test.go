@@ -220,11 +220,36 @@ func TestNowPlayingFrameBudget(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{})
 	a.npPane = paneStage
 	a.settings.StageSparks = true
+	// The dots of a break breathe at the rate chosen, not the few frames a
+	// second the drift asked for, which made them step (the user, 2026-12-06):
+	// at seven seconds the first line is sung and the next comes at ten.
 	for _, s := range stageStyles {
 		a.settings.StageStyle = s.id
-		if n := framesAt(a, tt, 18*time.Second); n > 12 {
+		if n := framesAt(a, tt, 7*time.Second); n > 70 {
 			t.Errorf("the stage between lines, in %s: %d frames a second", s.label, n)
 		}
+	}
+	// Under the power saver, thirty a second whatever the rate chosen
+	// (framePace, TestFramePace below).
+	a.settings.PowerSaver = false
+}
+
+// The rate chosen says how long the app's own motion waits: nothing, for
+// each frame the display draws; sixteen milliseconds at 60; thirty a second
+// under the power saver.
+func TestFramePace(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	if d := a.framePace(); d != 0 {
+		t.Errorf("满帧 waits %v, want the display's frames", d)
+	}
+	a.settings.FrameRate = "60"
+	if d := a.framePace(); d != frameRate60 {
+		t.Errorf("at 60 waits %v, want %v", d, frameRate60)
+	}
+	a.settings.PowerSaver = true
+	if d := a.framePace(); d != powerSaverFrame {
+		t.Errorf("the power saver waits %v, want %v", d, powerSaverFrame)
 	}
 }
 

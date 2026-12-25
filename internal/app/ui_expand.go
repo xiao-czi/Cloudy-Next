@@ -338,34 +338,54 @@ func (a *app) dialog(c *ui.Context, key string, dim float32, open *bool, fn func
 // growing as it goes, and back into it as it closes.
 func (a *app) dialogProgress(c *ui.Context, key string, dim float32, open *bool, fn func(panel ui.Element, progress float32, dismissed bool)) bool {
 	from, fromR, fly := a.growSource(key, *open)
-	fly = fly && a.motion == motionFull
+	// A pane built of glass of its own (dialogPlaced) grows out of what opened
+	// it by placing the glass, not by moving it: a clip under a transform is
+	// drawn on the CPU, which draws no glass, so a glazed pane flown out went
+	// white and back, frame after frame (the user, 2026-12-06).
+	grow := fly && a.dialogPlaced && a.motion == motionFull && a.settings.panelGlass()
+	a.dialogPlaced = false
+	fly = a.dialogFlies(fly) && !grow
 	var k float32
-	if fly {
+	switch {
+	case grow:
 		if g := a.growKeep(key); *open && !g.laid {
 			k = a.growHold(c, key)
 		} else {
 			k = a.growK(c, key, *open, growOpen)
 		}
-	} else {
+	case fly:
+		if g := a.growKeep(key); *open && !g.laid {
+			k = a.growHold(c, key)
+		} else {
+			k = a.growK(c, key, *open, growOpen)
+		}
+	default:
 		k = a.paneProgress(c, key, *open, a.growKeep(key).edge)
 	}
-	if k <= 0 && !*open || fly && k <= growGone && !*open {
+	if k <= 0 && !*open || (fly || grow) && k <= growGone && !*open {
 		return false
 	}
 	a.dialogsUp++
 	shown := true
 	ui.DialogBase(c.Key(key), &shown, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, dim*clamp01(k)))
-		a.dialogScaling = k < 1 && a.motion == motionFull || fly && (k < 0.999 || k > 1.001)
+		glazed := a.settings.panelGlass()
+		a.dialogScaling = !glazed && !grow && (k < 1 && a.motion == motionFull || fly && (k < 0.999 || k > 1.001))
 		a.dialogFlying, a.dialogFlyK = fly, k
+		a.dialogGrowing, a.dialogGrowFrom, a.dialogGrowR, a.dialogGrowK = grow, from, fromR, k
 		fn(panel, clamp01(k), !shown)
-		a.dialogScaling, a.dialogFlying = false, false
-		if fly {
+		a.dialogScaling, a.dialogFlying, a.dialogGrowing = false, false, false
+		switch {
+		case grow:
+			if panel.LayoutBounds().W > 0 {
+				a.growKeep(key).laid = true
+			}
+		case fly:
 			if panel.LayoutBounds().W > 0 {
 				a.growKeep(key).laid = true
 			}
 			flyPanel(panel, from, fromR, k, *open)
-		} else {
+		default:
 			a.stylePaneProgress(panel, k)
 		}
 	})
@@ -373,6 +393,14 @@ func (a *app) dialogProgress(c *ui.Context, key string, dim float32, open *bool,
 		*open = false
 	}
 	return true
+}
+
+// dialogFlies reports whether a dialog noted as opened from a control, fly,
+// does fly out of it: a glazed one fades in where it is instead, for a clip
+// under a transform is drawn on the CPU, which draws no glass — the pane went
+// white and back, frame after frame, all the way out (the user, 2026-12-06).
+func (a *app) dialogFlies(fly bool) bool {
+	return fly && a.motion == motionFull && !a.settings.panelGlass()
 }
 
 // flyPanel moves panel, k of the way out of from, rounded by fromR: scaled
@@ -423,13 +451,18 @@ func (a *app) paneProgress(c *ui.Context, key string, open bool, again ...bool) 
 	return k
 }
 
+// stylePaneProgress fades a panel in where it is, coming and going: a plain
+// one also grows by a little, while a glazed one is not scaled at all, which
+// would draw its glass on the CPU, the pane going white as it went (the
+// user, 2026-12-06).
 func (a *app) stylePaneProgress(panel ui.Element, k float32) {
-	if k < 1 {
-		panel.Opacity(k)
-		if a.motion == motionFull {
-			s := lerp(0.92, 1, k)
-			panel.Scale(s, s)
-		}
+	if k >= 1 {
+		return
+	}
+	panel.Opacity(k)
+	if a.motion == motionFull && !a.settings.panelGlass() {
+		s := lerp(0.92, 1, k)
+		panel.Scale(s, s)
 	}
 }
 

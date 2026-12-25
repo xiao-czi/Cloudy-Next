@@ -50,7 +50,12 @@ const markExplicit = 1 << 20
 func (al *Album) Explicit() bool { return al.Mark&markExplicit != 0 }
 
 type Track struct {
-	ID       int64    `json:"id"`
+	ID int64 `json:"id"`
+	// Source and SourceID name the plugin source ("qq", "kugou") and its
+	// own track id for tracks that don't come from NetEase; empty for
+	// NetEase's and local files. ID is a stable negative key for those.
+	Source   string   `json:"source,omitempty"`
+	SourceID string   `json:"sourceId,omitempty"`
 	Name     string   `json:"name"`
 	Artists  []Artist `json:"ar"`
 	Album    Album    `json:"al"`
@@ -76,6 +81,14 @@ type Track struct {
 	// LocalPath is where a downloaded or otherwise local song is, rather
 	// than streamed from NetEase: its cover is a file too, in PicURL.
 	LocalPath string `json:"localPath,omitempty"`
+	// MV and MVID are the song's music video id as the song's detail calls
+	// it and as the song lists do, 0 where it has none (MVid).
+	MV   int64 `json:"mv,omitempty"`
+	MVID int64 `json:"mvid,omitempty"`
+	// Origin is the song this one covers, where NetEase knows it (#484).
+	Origin *struct {
+		ID int64 `json:"songId"`
+	} `json:"originSongSimpleData,omitempty"`
 }
 
 // Privilege is what NetEase lets the listener signed in, or nobody, do
@@ -118,6 +131,9 @@ func (t *Track) ArtistNames() string {
 // privilege says, or else as its fee does for anyone, VIP songs (1) and
 // paid albums (4) giving only a preview.
 func (t *Track) Playable() bool {
+	if t.Source != "" && t.Source != "netease" {
+		return true
+	}
 	if t.ProgramID > 0 {
 		// An episode's audio has no privilege: whether it streams, as a
 		// paid one bought, is up to its stream.
@@ -558,6 +574,9 @@ func (e *StreamError) Unwrap() error { return e.Cause }
 // Stream is where a track streams from, and what it is.
 type Stream struct {
 	URL string `json:"-"`
+	// Headers are sent with each request for the audio, as plugin
+	// sources need for Referer and User-Agent.
+	Headers map[string]string `json:"-"`
 	// Path is the file the song plays from, a downloaded or the
 	// listener's own, or "" for a stream of NetEase's.
 	Path string `json:"-"`
@@ -947,6 +966,11 @@ func Sized(pic string, n int) string {
 		return pic
 	}
 	pic = strings.Replace(pic, "http://", "https://", 1)
+	// ?param is NetEase's image resizer; other hosts (QQ / Kugou plugin
+	// covers) don't know it and may already carry a query string.
+	if !strings.Contains(pic, "126.net") || strings.Contains(pic, "?") {
+		return pic
+	}
 	return fmt.Sprintf("%s?param=%dy%d", pic, n, n)
 }
 
@@ -992,7 +1016,28 @@ func FetchLimited(raw string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", UserAgent)
+	// Cover hosts of the bundled QQ Music and Kugou plugins expect their
+	// own Referer and User-Agent, as their manifests declare.
+	host := ""
+	if i := strings.Index(raw, "://"); i >= 0 {
+		host = raw[i+3:]
+		if j := strings.IndexAny(host, "/?#"); j >= 0 {
+			host = host[:j]
+		}
+	}
+	host = strings.ToLower(host)
+	switch {
+	case strings.HasSuffix(host, ".gtimg.cn") || host == "gtimg.cn" ||
+		strings.HasSuffix(host, ".stream.qqmusic.qq.com") || strings.HasSuffix(host, ".tc.qq.com"):
+		req.Header.Set("Referer", "https://y.qq.com/")
+		req.Header.Set("Origin", "https://y.qq.com")
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+	case strings.HasSuffix(host, ".kugou.com") || host == "kugou.com":
+		req.Header.Set("Referer", "https://www.kugou.com/")
+		req.Header.Set("User-Agent", "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi")
+	default:
+		req.Header.Set("User-Agent", UserAgent)
+	}
 	res, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err

@@ -150,6 +150,9 @@ func (a *app) downloadProgress(c *ui.Context) {
 			} else {
 				ui.Text(c, sizeText(q.done)).FontSize(10.5).FontFeatures("tnum").TextColor(p.muted)
 			}
+			if rate := q.speed(); rate > 0 {
+				ui.Text(c, "· "+speedText(rate)).FontSize(10.5).FontFeatures("tnum").TextColor(p.text.Alpha(0.7))
+			}
 			if len(a.dl.queue.waiting) > 0 {
 				ui.Text(c, fmt.Sprintf("还有 %d 首", len(a.dl.queue.waiting))).FontSize(10.5).TextColor(p.faint)
 			}
@@ -194,4 +197,18 @@ func sizeText(n int64) string {
 		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
 	}
 	return fmt.Sprintf("%d B", n)
+}
+
+// speedText says a rate of bytes a second as how fast a song, or a file,
+// arrives.
+func speedText(rate float64) string {
+	switch {
+	case rate >= 1<<20:
+		return fmt.Sprintf("%.1f MB/s", rate/(1<<20))
+	case rate >= 1<<10:
+		return fmt.Sprintf("%.0f KB/s", rate/(1<<10))
+	case rate > 0:
+		return fmt.Sprintf("%.0f B/s", rate)
+	}
+	return ""
 }

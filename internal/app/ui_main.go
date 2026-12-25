@@ -36,7 +36,11 @@ func (a *app) view(c *ui.Context) {
 	a.motion = a.motionLevel(c)
 	a.followCover()
 	if accent, ok := a.coverAccent(); ok && a.settings.AccentCover {
+		// Following the cover, the buttons take its color, and the ink on
+		// them is chosen for it; the window and the panes keep the color
+		// chosen, not to change with every song (54fd5fa).
 		a.pal.accent = accent
+		a.pal.onAccent = inkOnAccent(accent)
 	}
 	p := a.pal
 	t.Accent, t.AccentText = p.accent, p.onAccent
@@ -54,6 +58,8 @@ func (a *app) view(c *ui.Context) {
 	a.revealFrame(c)
 
 	a.shortcuts(c)
+	a.holdSeekTick(c)
+	a.mvHoldTick(c)
 	a.syncThumbs()
 	// The bar says where its button is, if it shows it this frame.
 	a.deskBtn = ui.Rect{}
@@ -167,6 +173,7 @@ func (a *app) view(c *ui.Context) {
 	a.fontPickerDialog(c)
 	a.effectsDialog(c)
 	a.lyricDownloadDialog(c)
+	a.mvDialog(c)
 	a.togetherDialog(c)
 	a.menuOverlay(c)
 	a.downloadQueueDialog(c)
@@ -184,12 +191,22 @@ func (a *app) view(c *ui.Context) {
 		// Space plays and pauses wherever the focus is, as in Music. On
 		// the container around everything, it comes before a button the
 		// pointer focused, which would take Space as a click; on the
-		// window, it would come after.
-		root.OnShortcut(0, ui.KeySpace, a.pl.TogglePlay)
-		// And where nothing has the focus, as once Now Playing covers the
-		// button that had it.
-		c.OnShortcut(0, ui.KeySpace, a.pl.TogglePlay)
-		a.seekKeys(c)
+		// window, it would come after. Watching an MV, it plays and pauses
+		// the MV instead, and the arrows stay out of the song's way.
+		if a.mv.open && a.mv.mode == "watch" {
+			root.OnShortcut(0, ui.KeySpace, a.mvTogglePlay)
+			c.OnShortcut(0, ui.KeySpace, a.mvTogglePlay)
+			root.OnShortcut(0, ui.KeyLeft, func() { a.mvSeekBy(-seekStep) })
+			root.OnShortcut(0, ui.KeyRight, a.mvArrowRight)
+			c.OnShortcut(0, ui.KeyLeft, func() { a.mvSeekBy(-seekStep) })
+			c.OnShortcut(0, ui.KeyRight, a.mvArrowRight)
+		} else {
+			root.OnShortcut(0, ui.KeySpace, a.pl.TogglePlay)
+			// And where nothing has the focus, as once Now Playing covers the
+			// button that had it.
+			c.OnShortcut(0, ui.KeySpace, a.pl.TogglePlay)
+			a.seekKeys(c)
+		}
 	}
 	if a.toast != "" {
 		t := ui.Toast{ID: a.toastAs, Title: a.toast}
@@ -342,14 +359,22 @@ func (a *app) shortcuts(c *ui.Context) {
 		a.nowPlaying = false
 		a.searchBox.Focus(c)
 	})
-	if !a.nowPlaying {
-		a.setNpFull(false)
-	}
+	// F11 goes in and out of full screen from any page; watching an MV, it
+	// takes the video dialog in and out of full screen instead.
+	c.OnShortcut(0, ui.KeyF11, func() {
+		if a.mv.open && a.mv.mode == "watch" {
+			a.setMVFull(!a.mv.full)
+			return
+		}
+		a.setNpFull(!a.npFull)
+	})
 	if !a.nowPlaying && a.batch.order && !a.menu.open && !a.songDrag.moving() {
 		c.OnShortcut(0, ui.KeyEscape, a.cancelBatch)
 	}
+	if !a.nowPlaying && a.npFull && !a.batch.order {
+		c.OnShortcut(0, ui.KeyEscape, func() { a.setNpFull(false) })
+	}
 	if a.nowPlaying {
-		c.OnShortcut(0, ui.KeyF11, func() { a.setNpFull(!a.npFull) })
 		c.OnShortcut(0, ui.KeyEscape, func() {
 			if a.wallState.find.open {
 				a.closeWallFind()

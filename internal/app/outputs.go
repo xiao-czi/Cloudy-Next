@@ -19,14 +19,26 @@ import (
 type outputList struct {
 	outs []audio.Output
 	at   time.Time
+	busy bool // a listing is under way off the frame
 }
 
-// outputs lists the outputs, at most once every few seconds.
+// outputs lists the outputs, at most once every few seconds, off the frame:
+// the system's list comes from COM, and on a first launch Windows starts its
+// audio service for it, which can take seconds — asking on the frame froze
+// the settings for that long. The list is the one last listed until the
+// listing under way comes back.
 func (a *app) outputs() []audio.Output {
-	if time.Since(a.outputList.at) > 3*time.Second {
-		a.outputList.outs, _ = audio.Outputs()
-		a.outputList.at = time.Now()
+	if a.outputList.busy || time.Since(a.outputList.at) < 3*time.Second {
+		return a.outputList.outs
 	}
+	a.outputList.busy = true
+	a.outputList.at = time.Now()
+	go func() {
+		outs, _ := audio.Outputs()
+		a.post(func() {
+			a.outputList.outs, a.outputList.busy = outs, false
+		})
+	}()
 	return a.outputList.outs
 }
 

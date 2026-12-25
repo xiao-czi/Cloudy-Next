@@ -188,7 +188,10 @@ func (a *app) npCover(c *ui.Context, tr *netease.Track, art *artwork, size float
 
 	// It tilts toward the pointer, and swings as it is dragged.
 	px, py, over := wrap.PointerPosition()
-	if a.npFlying() {
+	// Calm Now Playing hides the pointer and the controls; the cover keeps
+	// still there rather than leaning after a pointer nobody sees (the
+	// user, 2026-12-08: it should not face the mouse in that state).
+	if a.npFlying() || a.more.npCalm.calm {
 		over = false
 	}
 	tx, ty := float32(0), float32(0)

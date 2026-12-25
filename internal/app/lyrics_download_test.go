@@ -55,13 +55,38 @@ func TestLyricsSubtitleTimes(t *testing.T) {
 	}
 }
 
+// Word-timed lyrics export as YRC, each word with its own time, which reads
+// back word by word, with translations beside their lines.
+func TestLyricsFileTextWordTimed(t *testing.T) {
+	lines := lyrics.Build("", "", "[1000,800](1000,200,0)Sing (1200,300,0)along\r\n")
+	lines[0].Translation = "一起唱"
+	got, err := lyricsFileText(lines, "yrc", true, 0)
+	want := "[1000,800](1000,200,0)Sing (1200,300,0)along\r\nt[1000,800]一起唱\r\n"
+	if err != nil || got != want {
+		t.Fatalf("yrc = %q, %v; want %q", got, err, want)
+	}
+	back := lyrics.FromText(got)
+	if len(back) != 1 || !back[0].Timed || back[0].Text != "Sing along" || len(back[0].Words) != 2 {
+		t.Fatalf("read back %+v", back)
+	}
+	if back[0].Translation != "一起唱" {
+		t.Errorf("translation %q", back[0].Translation)
+	}
+	if back[0].Words[1].Start != 1200*time.Millisecond {
+		t.Errorf("word %+v", back[0].Words[1])
+	}
+	if untranslated, err := lyricsFileText(lines, "yrc", false, 0); err != nil || untranslated != "[1000,800](1000,200,0)Sing (1200,300,0)along\r\n" {
+		t.Errorf("without translations = %q, %v", untranslated, err)
+	}
+}
+
 // Plain lyrics can be exported as text, but must never be given fabricated timing.
 func TestPlainLyricsExport(t *testing.T) {
 	lines := lyrics.FromText("plain lyrics\nsecond line")
 	if text, err := lyricsFileText(lines, "txt", true, 0); err != nil || text != "plain lyrics\r\nsecond line\r\n" {
 		t.Fatalf("plain text = %q, %v", text, err)
 	}
-	for _, format := range []string{"lrc", "srt"} {
+	for _, format := range []string{"lrc", "srt", "yrc"} {
 		if _, err := lyricsFileText(lines, format, true, 0); err == nil {
 			t.Fatalf("plain lyrics exported as timed %s", format)
 		}
@@ -168,6 +193,7 @@ func TestLyricDownloadMenuOptions(t *testing.T) {
 		{"bar text", "歌曲详情", "txt", false, false},
 		{"playing lrc", "更多", "lrc", true, true},
 		{"bar srt", "歌曲详情", "srt", false, true},
+		{"bar yrc", "歌曲详情", "yrc", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newTestApp()
@@ -195,6 +221,11 @@ func TestLyricDownloadMenuOptions(t *testing.T) {
 			}
 			if tc.format == "srt" {
 				if err := tt.Click("SRT"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.format == "yrc" {
+				if err := tt.Click("逐字"); err != nil {
 					t.Fatal(err)
 				}
 			}

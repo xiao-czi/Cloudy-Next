@@ -88,6 +88,7 @@ var (
 	iconUpload    = strokeIcon(`<path d="M12 15V5"/><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>`)
 	iconDownload  = strokeIcon(`<path d="M12 3v10"/><path d="m7.5 8.5 4.5 4.5 4.5-4.5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>`)
 	iconHeadset   = strokeIcon(`<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>`)
+	iconVideo     = strokeIcon(`<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="m15.5 10.5 4-2.5a1 1 0 0 1 1.5.9v6.2a1 1 0 0 1-1.5.9l-4-2.5z"/>`)
 )
 
 var (

@@ -384,7 +384,7 @@ func layer(pos vec2, cell float, seed float, dense float, rad float, t float) ve
 	bright := hash(id + vec2(5.7, 0.9))
 	d := length((fract(sp)-at)*cell) / (rad * (0.75 + 0.5*bright))
 	glint := 0.72 + 0.28*sin(t*(0.5+1.6*bright)+h*90.0)
-	return vec2(exp(-d*d*1.4)*(0.25+0.75*bright*bright)*glint, hash(id+vec2(2.2, 6.1)))
+	return vec2(exp(-d*d*2.4)*(0.3+0.85*bright*bright)*glint, hash(id+vec2(2.2, 6.1)))
 }
 
 // flare is a bright star: its core, its halo, and for the brightest
@@ -401,9 +401,9 @@ func flare(pos vec2, cell float, seed float, dense float, t float) vec2 {
 	rel := (fract(sp) - at) * cell
 	d := length(rel)
 	glint := 0.8 + 0.2*sin(t*(0.4+1.1*bright)+h*90.0)
-	v := exp(-d*d*0.55) + (0.1+0.08*Bass)*exp(-d*0.22)
+	v := exp(-d*d*1.15) + (0.08+0.07*Bass)*exp(-d*0.22)
 	spike := exp(-abs(rel.x)*0.16)*exp(-rel.y*rel.y*1.1) + exp(-abs(rel.y)*0.16)*exp(-rel.x*rel.x*1.1)
-	v += 0.28 * spike * smoothstep(0.45, 0.9, bright) * glint
+	v += 0.38 * spike * smoothstep(0.45, 0.9, bright) * glint
 	return vec2(v*(0.6+0.4*bright)*glint, hash(id+vec2(2.2, 6.1)))
 }
 
@@ -413,9 +413,9 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	t := Time
 	// The sky turns, a little; the near stars faster.
 	turn := vec2(t*0.35, t*0.09)
-	a := layer(pos+turn, 44.0, 1.0, 0.3*Dense, 0.8, t)
-	b := layer(pos+turn*1.3, 96.0, 5.0, 0.3*Dense, 1.1, t)
-	f := flare(pos+turn*1.6, 230.0, 9.0, 0.42*Dense, t)
+	a := layer(pos+turn, 34.0, 1.0, 0.5*Dense, 1.0, t)
+	b := layer(pos+turn*1.3, 68.0, 5.0, 0.45*Dense, 1.5, t)
+	f := flare(pos+turn*1.6, 150.0, 9.0, 0.55*Dense, t)
 	light := starColor(a.y)*a.x*0.75 + starColor(b.y)*b.x + mix(starColor(f.y), C.rgb, 0.15)*f.x
 	// Fewer low in the sky, and none below the horizon.
 	light *= (1.0 - smoothstep(Horizon-min(0.25, Horizon*0.4), Horizon-0.02, uv.y)) * (1.0 - 0.3*uv.y)
@@ -486,6 +486,10 @@ var backdropScenes = []backdropScene{
 	{id: "", label: "烟雾"},
 	// Second, beside the fog (the user, 1.3.7-test.6).
 	{id: "silk", label: "丝绸", shader: silkShader, silk: true},
+	{id: "latent", label: "隐现", shader: sync.OnceValue(func() *shader.Shader { return shader.MustCompile(latentSource) }),
+		colors: func(h, s float64) (deep, a, b, c ui.Color) {
+			return hsvColor(h, s*0.6, 0.09), hsvColor(turnHue(h, -18), s*0.95, 0.82), hsvColor(turnHue(h, 28), s*0.7, 0.75), hsvColor(h, s*0.55, 0.95)
+		}},
 	{id: "bokeh", label: "光斑", shader: sync.OnceValue(func() *shader.Shader { return shader.MustCompile(bokehSource) }),
 		colors: func(h, s float64) (deep, a, b, c ui.Color) {
 			return hsvColor(h, s, 0.19), hsvColor(h, s*0.85, 0.95), hsvColor(turnHue(h, 14), s*0.6, 0.95), hsvColor(turnHue(h, -10), s*0.25, 1)
@@ -515,6 +519,7 @@ var backdropScenes = []backdropScene{
 // their own (not in settings.SceneCover), as if they were a cover's: each
 // what its scene is in the world. The fog has none: it is the cover's.
 var sceneTints = map[string]ui.Color{
+	"latent": ui.RGB(196, 74, 122), // rose print
 	"bokeh":  ui.RGB(240, 150, 60), // lamps at dusk
 	"aurora": ui.RGB(50, 210, 140), // the green of an aurora
 	"stars":  ui.RGB(96, 92, 226),  // a night sky's violet blue

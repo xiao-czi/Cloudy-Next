@@ -55,7 +55,19 @@ func ArtistFactsOf(id, accountID int64) ArtistFacts {
 	if b := head.Data.User.Birthday; b > 0 && b > birthdayPlaceholder {
 		facts.Birthday = b
 	}
-	if accountID != 0 {
+	// Their followers, as their page counts them: an artist page keeps its own
+	// count, which it gives even for those who have no account of their own on
+	// NetEase (米津玄師 among them), where the account's profile has none to
+	// give (the user, 2026-12-13).
+	var followers struct {
+		Data struct {
+			FansCnt int `json:"fansCnt"`
+		} `json:"data"`
+	}
+	if err := weapiPost("/api/artist/follow/count/get", map[string]any{"id": strconv.FormatInt(id, 10), "limit": "1", "offset": "0"}, &followers); err == nil {
+		facts.Fans = followers.Data.FansCnt
+	}
+	if facts.Fans == 0 && accountID != 0 {
 		var user struct {
 			Profile struct {
 				Followeds int `json:"followeds"`

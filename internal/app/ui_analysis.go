@@ -164,6 +164,13 @@ type anLabel struct {
 // anGramW is how many columns the spectrogram keeps.
 const anGramW = 220
 
+// drop lets go of the canvases the card drew with: hidden, it holds them for
+// nothing, and each is drawn again for what it shows then.
+func (v *anView) drop() {
+	v.labels = [2]anLabel{}
+	v.gram, v.front, v.gramAt = [2]*ui.Canvas{}, 0, time.Time{}
+}
+
 // A new song's record comes out of its sleeve: it waits anOutWait, the
 // sleeve coming in, then slides out in anOut, from anTuck further left,
 // where the cover hides it whole.
@@ -1214,7 +1221,7 @@ func (a *app) anLyrics(c *ui.Context, s float32) {
 // anLevels name NetEase's levels as its app does.
 var anLevels = map[string]string{
 	"standard": "标准", "higher": "较高", "exhigh": "极高", "lossless": "无损", "hires": "Hi-Res",
-	"jyeffect": "高清环绕声", "sky": "沉浸环绕声", "dolby": "杜比全景声", "jymaster": "超清母带",
+	"jyeffect": "高清环绕声", "vivid": "臻音全景声", "dolby": "杜比全景声", "jymaster": "超清母带",
 }
 
 // anSourceChips are what is known of where tr plays from, a chip each, and

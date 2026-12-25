@@ -1,10 +1,11 @@
 package app
 
 import (
-	"github.com/egoist/mygo"
+	"context"
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/download"
@@ -90,9 +91,31 @@ type settingsView struct {
 	dirty        bool                   // a slider moved, and the settings are not kept yet
 	accentDraft  accentPick             // the color well open, and the color it shows
 	fontPick     fontPicker             // the dialog of the system's fonts
-	confirmGlass bool                   // asking before enabling global liquid glass
-	materialOpen bool                   // the parts of the material show, to set each
 	thumbs       map[string]*sceneThumb // the backdrops' pictures on their cards
 	preview      npPreview              // Now Playing in small, at the head of its page
 	glassPv      npPreview              // the glass in small, over the two sliders that set it
+	pluginSel    string                 // the plugin chosen on the 插件 page
+	pluginErr    string                 // the last error of installing a plugin
+	pluginGH     bool                   // the inline GitHub install form is open
+	pluginGHRepo string                 // what is typed into it
+	pluginGHBusy bool                   // a release is being downloaded
+	pluginGHBox  ui.Handle
+	// 音源切换：手动粘贴的登录 Cookie/Token、插件原生扫码/网页登录的状态。
+	sourceCookie, sourceToken, sourceUserID string
+	sourceMsg                               string
+	sourceBusy                              bool
+	sourceCookieBox, sourceTokenBox         ui.Handle
+	sourceUIDBox                            ui.Handle
+	sourceLoginBusy                         bool
+	sourceLoginMethod                       string // qq / wechat / kugou / web
+	sourceLoginText                         string
+	sourceLoginName                         string
+	sourceLoginScanned                      bool
+	sourceLoginImg                          *ui.Bitmap // QR or QQ's QR picture
+	sourceLoginCancel                       context.CancelFunc
+	sourceLoginGen                          int
+	sourceAccount                           string
+	soundTab                                int // 播放页设置里打开的节点：音质/音量均衡/音效/歌曲过渡/输出设备
+	lyricsTab                               int // 歌词页设置里打开的分页：播放页/桌面/任务栏
+	homePart                                int // 首页与侧栏设置里打开的页签：侧栏/台历/首页模块
 }

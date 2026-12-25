@@ -24,6 +24,9 @@ func (a *app) setNpFull(v bool) {
 	if a.win != nil {
 		a.win.SetFullScreen(v)
 	}
+	// The desktop lyrics hide or come back on the next tick, not up to a
+	// second later (#594).
+	a.desk.checked = time.Time{}
 }
 
 // hideMain hides the main window, out of full screen first, so that it
@@ -31,6 +34,12 @@ func (a *app) setNpFull(v bool) {
 func (a *app) hideMain() {
 	a.closeSongRecognition()
 	a.closePrivateMessages()
+	// A video's full screen ends with the window hiding; it does not come
+	// back over a window restored in its normal size.
+	if a.mv.full {
+		a.mv.full = false
+		a.mv.fullPrev = false
+	}
 	a.setNpFull(false)
 	if a.win != nil {
 		a.win.Hide()

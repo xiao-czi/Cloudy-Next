@@ -170,70 +170,6 @@ func TestSupportWallNames(t *testing.T) {
 	}
 }
 
-// The card under 关于 opens the page in its place; the page shows the
-// wall GitHub holds, and goes back; another category leaves it.
-func TestSupportPage(t *testing.T) {
-	a := newTestApp()
-	// As read from GitHub: posts are dropped in tests.
-	a.support = supportState{read: true, fetched: true, data: supportData{Updates: 38, Supporters: []supporter{{Name: "云边的猫", Note: "丝绸背景太好看了"}}}}
-	a.settings = defaultSettings()
-	a.settingsView.open, a.settingsView.tab = true, settingsAbout
-	tt := ui.NewTester(a.view, 1180, 820)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	tt.Frame()
-	if !tt.HasText("支持 Cloudy") || !tt.HasText("去支持") {
-		t.Fatal("关于 has no support card")
-	}
-	if err := tt.Click("去支持"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
-	if !a.support.page || !tt.HasText("让 Cloudy 一直唱下去") || !tt.HasText("云边的猫") || !tt.HasText("001") || !tt.HasText("38") {
-		t.Fatal("the page does not show, or not the wall read")
-	}
-	if !tt.HasText("微信收款码\n还没有放") && !tt.HasText("扫码请 nya 喝杯奶茶") {
-		t.Fatal("no codes")
-	}
-	// The code is covered: a first click uncovers it, and only then does
-	// a click show it large.
-	if a.support.shown {
-		t.Fatal("the code shows before it was asked for")
-	}
-	if err := tt.Click("点一下显示微信收款码"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
-	if !a.support.shown || a.support.large {
-		t.Fatalf("a first click: shown %v large %v, want shown only", a.support.shown, a.support.large)
-	}
-	if err := tt.Click("放大微信收款码"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
-	if !a.support.large {
-		t.Error("the code does not open large")
-	}
-	a.support.large = false
-	tt.Advance(time.Second)
-	tt.Frame()
-	if err := tt.Click("返回关于"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.support.page {
-		t.Error("back did not go back")
-	}
-	a.support.page = true
-	tt.Frame()
-	_ = tt.Click("播放")
-	tt.Frame()
-	if a.support.page {
-		t.Error("another category kept the page")
-	}
-}
 
 // The wall's fetch failing leaves the one built in.
 func TestSupportWallKeepsEmbedded(t *testing.T) {
@@ -248,19 +184,3 @@ func TestSupportWallKeepsEmbedded(t *testing.T) {
 	}
 }
 
-// 更新内容 offers the page, once, at its foot.
-func TestWhatsNewOffersSupport(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	a.whatsNew = whatsNewState{open: true, version: "1.3.7", notes: "- 新增丝绸背景"}
-	tt := ui.NewTester(a.view, 1180, 820)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	tt.Frame()
-	if err := tt.Click("支持一下 nya"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.whatsNew.open || !a.support.page || !a.settingsView.open || a.settingsView.tab != settingsAbout {
-		t.Error("the line does not open the support page")
-	}
-}

@@ -69,36 +69,46 @@ func (a *app) lyricDownloadDialog(c *ui.Context) {
 				reveal("format-section", s.timestamps, 32, func() ui.Element {
 					return ui.Row(c.Key("format-row")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, "时间戳格式").FontSize(14)
-						formats := []string{"LRC", "SRT"}
+						labels := []string{"LRC", "SRT", "逐字"}
+						codes := []string{"LRC", "SRT", "YRC"}
 						i := 0
-						if s.format == formats[1] {
-							i = 1
+						for k, code := range codes {
+							if s.format == code {
+								i = k
+							}
 						}
-						if a.segmentedNamed(c.Key("format"), "歌词文件格式", &i, formats...) {
-							s.format = formats[i]
+						if a.segmentedNamed(c.Key("format"), "歌词文件格式", &i, labels...) {
+							s.format = codes[i]
 						}
 					})
 				})
 				hint := "LRC 保留歌词时间轴，适合音乐播放器。"
-				if !s.timestamps {
+				switch {
+				case !s.timestamps:
 					hint = "保存为 TXT 纯文本，不包含时间戳。"
-				} else if s.format == "SRT" {
+				case s.format == "SRT":
 					hint = "SRT 包含字幕起止时间，适合导入 PR、达芬奇等剪辑软件。"
+				case s.format == "YRC":
+					hint = "逐字歌词（.yrc）记下每个字的起落时间，只有 Cloudy Next 能识别；翻译以 t 开头的行写在同一个文件里。"
 				}
 				ui.Text(c.Key("format-hint"), hint).Margin(18, 0, 0, 0).FontSize(12.5).LineHeight(1.5).TextColor(ink.muted)
 				ui.Row(c.Key("translation-row")).Margin(18, 0, 0, 0).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, "包含翻译").FontSize(14)
 					ui.Switch(c.Key("translations"), &s.translations).Label("切换歌词翻译")
 				})
-				reveal("translation-section", s.translations, 20, func() ui.Element {
-					return ui.Row(c.Key("separate-row")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "分离翻译").FontSize(14)
-						ui.Switch(c.Key("separate"), &s.separate).Label("切换分离翻译")
+				// A word-timed file keeps its translations beside their lines,
+				// in it: there is no second file to split them into.
+				if s.format != "YRC" {
+					reveal("translation-section", s.translations, 20, func() ui.Element {
+						return ui.Row(c.Key("separate-row")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "分离翻译").FontSize(14)
+							ui.Switch(c.Key("separate"), &s.separate).Label("切换分离翻译")
+						})
 					})
-				})
-				reveal("separate-explanation", s.translations && s.separate, 20, func() ui.Element {
-					return ui.Text(c.Key("separate-hint"), "在所选文件夹中保存为“歌曲名-原词”和“歌曲名-翻译”两个文件。").FontSize(12.5).LineHeight(1.5).TextColor(ink.muted)
-				})
+					reveal("separate-explanation", s.translations && s.separate, 20, func() ui.Element {
+						return ui.Text(c.Key("separate-hint"), "在所选文件夹中保存为“歌曲名-原词”和“歌曲名-翻译”两个文件。").FontSize(12.5).LineHeight(1.5).TextColor(ink.muted)
+					})
+				}
 			})
 			dialogFooter(c, func() {
 				if settingButton(c.Key("cancel"), ink, "取消", nil, false, false).Clicked() {
@@ -142,7 +152,9 @@ type lyricDownloadRequest struct {
 }
 
 func (a *app) lyricDownloadRequest(song netease.Track, format string, translations bool) lyricDownloadRequest {
-	r := lyricDownloadRequest{song: song, format: format, translations: translations, separate: translations && a.lyricDownload.separate, folder: a.downloadFolder(), parent: a.win}
+	// Translations go beside their lines in a word-timed file, never into a
+	// second one.
+	r := lyricDownloadRequest{song: song, format: format, translations: translations, separate: translations && format != "yrc" && a.lyricDownload.separate, folder: a.downloadFolder(), parent: a.win}
 	if current := a.pl.Current(); current != nil && current.ID == song.ID && current.LocalPath == song.LocalPath {
 		lines, loaded := a.pl.Lyrics()
 		r.lines, r.loaded = append([]lyrics.Line(nil), lines...), loaded
@@ -257,11 +269,19 @@ func (r lyricDownloadRequest) saveSeparate(lines []lyrics.Line) (string, error) 
 }
 
 func lyricsFileText(lines []lyrics.Line, format string, translations bool, duration time.Duration) (string, error) {
-	if format != "txt" && format != "lrc" && format != "srt" {
+	if format != "txt" && format != "lrc" && format != "srt" && format != "yrc" {
 		return "", errors.New("不支持的歌词格式")
 	}
 	if format != "txt" && lyrics.IsPlain(lines) {
 		return "", errors.New("这首歌没有时间轴，请关闭时间戳后保存为 TXT")
+	}
+	// Word-timed lyrics are lines of words, each with its own time; a
+	// translation follows its line as one marked with a t.
+	if format == "yrc" {
+		if text := lyrics.YRCText(lines, translations); text != "" {
+			return text, nil
+		}
+		return "", errors.New("这首歌暂无歌词")
 	}
 	var out strings.Builder
 	cue := 0

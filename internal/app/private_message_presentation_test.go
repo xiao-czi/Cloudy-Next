@@ -63,7 +63,6 @@ func TestPrivateStagedPresentation(t *testing.T) {
 	if err := tt.Click("私信内容"); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := tt.Find("私信")
 	out := chat.addOutgoing("合成入场", tt.Now(), 90001)
 	started := out.at
 	a.requestPrivateClose()
@@ -84,7 +83,10 @@ func TestPrivateStagedPresentation(t *testing.T) {
 	st.Frame()
 	st.Advance(50 * time.Millisecond)
 	want, settingsVisible := st.Find("设置")
-	if after, visible := tt.Find("私信"); !visible || !settingsVisible || after.W >= before.W || after != want {
+	// A glazed pane closes by fading where it is, its box whole (dialogFlies),
+	// so the width says nothing of the exit: the two panes are alike in their
+	// box, and both are still there to fade.
+	if after, visible := tt.Find("私信"); !visible || !settingsVisible || after != want {
 		t.Fatalf("private and settings panes closed differently: private=%+v settings=%+v", after, want)
 	}
 	if len(chat.outgoing) != 1 || out.at != started {

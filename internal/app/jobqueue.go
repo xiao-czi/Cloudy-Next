@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"time"
 )
 
 // jobQueue holds jobs of one kind, the songs downloading or going up to the
@@ -24,6 +25,12 @@ type jobQueue[T any, K jobKey[T]] struct {
 	gen      int // bumped as a job starts or stops: a stale job's results are dropped
 	failed   []failedJob[T]
 	restored bool // the queue left at the last quit was picked up
+
+	// How fast the running job goes, in bytes a second: the rate shown beside
+	// its bar. rateAt is when it was last taken, of rateMark bytes done.
+	rate     float64
+	rateAt   time.Time
+	rateMark int64
 }
 
 // jobKey names a job's song, as a zero-size type so that a jobQueue works
@@ -105,6 +112,7 @@ func (q *jobQueue[T, K]) next() (T, bool) {
 func (q *jobQueue[T, K]) run(it T, post, progressPost func(func()), work func(ctx context.Context, progress func(done, size int64)) func()) {
 	q.running = &it
 	q.done, q.size = 0, 0
+	q.rate, q.rateAt, q.rateMark = 0, time.Time{}, 0
 	q.gen++
 	gen := q.gen
 	ctx, cancel := context.WithCancel(context.Background())
@@ -114,6 +122,7 @@ func (q *jobQueue[T, K]) run(it T, post, progressPost func(func()), work func(ct
 			progressPost(func() {
 				if gen == q.gen && q.running != nil {
 					q.done, q.size = done, size
+					q.measure(done, time.Now())
 				}
 			})
 		})
@@ -125,6 +134,38 @@ func (q *jobQueue[T, K]) run(it T, post, progressPost func(func()), work func(ct
 	}()
 }
 
+// measure takes how fast the running job goes, of what it has done by now:
+// the bytes since the last time, over how long they took. It is taken every
+// half second at most, eased towards, as a rate read every frame would
+// otherwise jump with each callback, and shown as the whole megabytes a
+// second it is.
+func (q *jobQueue[T, K]) measure(done int64, now time.Time) {
+	if q.rateAt.IsZero() || done < q.rateMark {
+		q.rateAt, q.rateMark = now, done
+		return
+	}
+	elapsed := now.Sub(q.rateAt)
+	if elapsed < 500*time.Millisecond {
+		return
+	}
+	rate := float64(done-q.rateMark) / elapsed.Seconds()
+	if q.rate == 0 {
+		q.rate = rate
+	} else {
+		q.rate = q.rate*0.5 + rate*0.5
+	}
+	q.rateAt, q.rateMark = now, done
+}
+
+// speed is how fast the running job goes, in bytes a second, or zero while
+// it stalled: a rate last taken long ago says nothing of now.
+func (q *jobQueue[T, K]) speed() float64 {
+	if q.running == nil || q.rate <= 0 || time.Since(q.rateAt) > 3*time.Second {
+		return 0
+	}
+	return q.rate
+}
+
 // finish takes the job that ran off the queue, as it ended.
 func (q *jobQueue[T, K]) finish() T {
 	var it T
@@ -132,6 +173,7 @@ func (q *jobQueue[T, K]) finish() T {
 		it = *q.running
 	}
 	q.running, q.cancel = nil, nil
+	q.rate, q.rateAt, q.rateMark = 0, time.Time{}, 0
 	return it
 }
 
@@ -146,6 +188,7 @@ func (q *jobQueue[T, K]) stop() bool {
 	}
 	q.gen++
 	q.running, q.cancel = nil, nil
+	q.rate, q.rateAt, q.rateMark = 0, time.Time{}, 0
 	return true
 }
 

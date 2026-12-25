@@ -188,8 +188,8 @@ func TestPlayerBarCompactActions(t *testing.T) {
 	if err := tt.Click("评论"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.nowPlaying || !a.npComments {
-		t.Fatal("comment button no longer opens comments")
+	if a.nowPlaying || !a.songCommentsOut(7) {
+		t.Fatal("comment button no longer opens comments over the page")
 	}
 }
 

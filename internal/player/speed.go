@@ -6,8 +6,12 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// speedOf is how fast t plays: an episode at PodcastSpeed, a song as it is.
+// speedOf is how fast t plays: at the speed a key holds it at for now, an
+// episode at PodcastSpeed, a song as it is.
 func (p *Player) speedOf(t *netease.Track) float64 {
+	if p.HoldSpeed > 0 {
+		return min(max(p.HoldSpeed, 0.5), 3)
+	}
 	if t == nil || t.ProgramID == 0 || p.PodcastSpeed <= 0 {
 		return 1
 	}
@@ -35,6 +39,20 @@ func (p *Player) Speed() float64 { return p.speed() }
 // where it is.
 func (p *Player) SetPodcastSpeed(speed float64) {
 	p.PodcastSpeed = speed
+	p.applySpeed()
+}
+
+// SetHoldSpeed has whatever plays play at speed for now, the one playing
+// from where it is: 0 for the speed it would play at otherwise (the user,
+// 2026-12-13).
+func (p *Player) SetHoldSpeed(speed float64) {
+	p.HoldSpeed = max(speed, 0)
+	p.applySpeed()
+}
+
+// applySpeed has what plays go on at the speed it would play at now, from
+// where it is.
+func (p *Player) applySpeed() {
 	if p.out == nil || p.stretcher == nil || p.track == nil {
 		return
 	}

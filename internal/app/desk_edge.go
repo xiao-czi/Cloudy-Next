@@ -299,10 +299,18 @@ func (a *app) deskDraggable(e ui.Element) ui.Element {
 	at := e.LayoutBounds()
 	return e.HandleInput(func(ev ui.InputEvent) bool {
 		d := &a.desk.drag
+		x, y := at.X+ev.X, at.Y+ev.Y
 		switch ev.Kind {
 		case ui.InputPointerDown:
-			if ev.Button != 0 || a.settings.DeskLock || a.deskOnTools(at.X+ev.X, at.Y+ev.Y) {
+			if ev.Button != 0 || a.settings.DeskLock || a.deskOnTools(x, y) {
 				return false
+			}
+			// The capsule's bar is taken, to move along the song rather than
+			// to move the lyrics (desk_bar.go).
+			if r := a.deskBarRect(); inDeskBar(r, x, y) {
+				a.desk.seek.held = true
+				a.deskBarSeek(r, x)
+				return true
 			}
 			// Taken, the window there to move or not, as it is: none in
 			// tests.
@@ -313,6 +321,10 @@ func (a *app) deskDraggable(e ui.Element) ui.Element {
 			}
 			return true
 		case ui.InputPointerMove:
+			if a.desk.seek.held {
+				a.deskBarSeek(a.deskBarRect(), x)
+				return true
+			}
 			if !d.on || a.deskWin == nil {
 				return false
 			}
@@ -320,6 +332,12 @@ func (a *app) deskDraggable(e ui.Element) ui.Element {
 			a.deskWin.SetPosition(d.win.X+p.X-d.from.X, d.win.Y+p.Y-d.from.Y)
 			return true
 		case ui.InputPointerUp:
+			if a.desk.seek.held {
+				// Let go: the song goes there, and plays on from there.
+				a.desk.seek.held = false
+				a.pl.Seek(secs(a.desk.seek.v))
+				return true
+			}
 			if !d.on {
 				return false
 			}

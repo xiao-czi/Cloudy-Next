@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"netease-music-mygo/internal/netease"
 )
 
 // The settings are sorted by where a setting shows, not by how it is
@@ -259,50 +261,101 @@ func (a *app) settingsNowPlayingPage(k *settingsKit) {
 			k.toggle("np-calm", "播放页空闲时隐藏控件", &s.NpCalm, false, nil)
 		})
 	})
-	k.group("歌词", func() {
-		k.row("歌词排版", "滚动，或当前句居中、上下沿圆弧排开的透视", func() {
-			i := 0
-			if s.LyricPerspective {
-				i = 1
-			}
-			if k.pick("lyric-layout", "歌词排版", &i, "滚动", "透视") {
-				s.LyricPerspective = i == 1
-				a.changed()
-			}
-		})
-		k.sub("倾斜度", "0% 为直上直下", s.LyricPerspective, func() {
-			a.settingSlider(c.Key("lyric-tilt"), "倾斜度", &s.LyricTilt, s.LyricPerspective, k.ink)
-		})
-		k.sub("回弹强度", "0% 为平滑滚动", s.LyricPerspective, func() {
-			a.settingSlider(c.Key("lyric-bounce"), "回弹强度", &s.LyricBounce, s.LyricPerspective, k.ink)
-		})
-		k.row("模糊其余歌词", "离正在唱的一句越远越模糊", func() {
-			k.toggle("lyric-blur", "模糊其余歌词", &s.LyricBlur, false, nil)
-		})
-		// Only while some lyrics blur: the perspective ones always do.
-		blurs := s.LyricBlur || s.LyricPerspective
-		k.sub("模糊强度", "", blurs, func() {
-			a.settingSlider(c.Key("lyric-blur-level"), "模糊强度", &s.LyricBlurLevel, blurs, k.ink)
-		})
-		k.row("歌词字号", "鼠标移到播放页也能调", func() {
-			labels, values := scaleChoices(70, 160)
-			k.choose("lyric-scale", "歌词字号", scaleLabel(s.LyricScale), labels, func(i int) {
-				s.LyricScale = values[i]
-				a.changed()
-			})
+	k.group("操作", func() {
+		k.row("长按方向键倍速", "在播放页按住 → 超过 0.3 秒，就以 2 倍速播放，松开回到原速；短按仍是快进 5 秒", func() {
+			k.toggle("arrow-hold", "长按方向键倍速", &s.ArrowHoldSpeed, false, nil)
 		})
 	})
 }
 
 func (a *app) settingsLyricsPage(k *settingsKit) {
 	s := &a.settings
+	if !k.probe && !k.searching {
+		a.lyricsPreview(k)
+		a.lyricTabBar(k)
+	}
+	showAll := k.probe || k.searching
+	tab := a.settingsView.lyricsTab
+	if showAll || tab == 0 {
+		k.group("播放页歌词", func() {
+			a.nowPlayingLyricRows(k)
+		})
+	}
+	if showAll || tab == 1 {
+		k.group("桌面歌词", func() {
+			if showAll {
+				k.row("桌面歌词", "在其他窗口之上显示当前歌词", func() {
+					k.toggle("desk-lyrics", "桌面歌词", &s.DeskLyrics, false, a.applyDeskLyrics)
+				})
+			}
+			k.block("样式 桌面歌词样式 深色胶囊 浅色胶囊 跟随系统 白字描边 彩色描边 无背景", func() {
+				ui.Row(k.c.Key("desk-style-row")).Height(56).Padding(12, 16, 8, 16).AlignItems(ui.Center).Gap(12).Children(func() {
+					ui.Text(k.c, "样式").FontSize(13.5).TextColor(k.ink.muted)
+					a.deskStyleCards(k)
+				})
+			})
+			k.sub("字号", "", s.DeskLyrics, func() {
+				labels, values := scaleChoices(int(deskScaleMin*100), int(deskScaleMax*100))
+				k.choose("desk-scale", "桌面歌词字号", scaleLabel(s.DeskScale), labels, func(i int) {
+					s.DeskScale = values[i]
+					a.changed()
+				})
+			})
+			k.sub("锁定", "鼠标穿过歌词，不挡住下面的内容", s.DeskLyrics, func() {
+				k.toggle("desk-lock", "锁定桌面歌词", &s.DeskLock, false, a.applyDeskLyrics)
+			})
+			k.sub("逐词高亮", "", s.DeskLyrics, func() {
+				k.toggle("desk-words", "逐词高亮", &s.DeskWords, false, nil)
+			})
+			k.sub("竖排", "歌词竖着排列，一字一行，翻译在左侧", s.DeskLyrics, func() {
+				vertical := s.DeskVertical
+				k.toggle("desk-vertical", "竖排桌面歌词", &vertical, false, func() { a.setDeskVertical(vertical) })
+			})
+			k.sub("停止播放时隐藏", "暂停或停止后自动隐藏，继续播放时再出现", s.DeskLyrics, func() {
+				k.toggle("desk-hide-stopped", "停止播放时隐藏桌面歌词", &s.DeskHideStopped, false, nil)
+			})
+			if runtime.GOOS == "windows" {
+				k.sub("全屏时也显示", "关闭时，玩全屏游戏或看全屏视频会自动隐藏桌面歌词，避免掉帧", s.DeskLyrics, func() {
+					k.toggle("desk-over-fullscreen", "全屏时也显示桌面歌词", &s.DeskOverFullscreen, false, nil)
+				})
+				k.sub("录屏隐身", "OBS、录屏软件和截图里看不到桌面歌词，录出来的画面里只有它后面的内容；需要 Windows 10 2004 及以上", s.DeskLyrics, func() {
+					k.toggle("desk-no-capture", "录屏隐身", &s.DeskNoCapture, false, a.applyDeskNoCapture)
+				})
+			}
+		})
+	}
+	if tbSupported && (showAll || tab == 2) {
+		k.group("任务栏歌词", func() {
+			if showAll {
+				k.row("任务栏歌词", "在 Windows 任务栏的空白处显示当前歌词，鼠标移上去可以切歌、暂停，滚轮调音量", func() {
+					k.toggle("taskbar-lyrics", "任务栏歌词", &s.TaskbarLyrics, false, a.applyTaskbarLyrics)
+				})
+			}
+			k.sub("位置", "自动：任务栏居中时放在开始按钮左边，靠左时放在托盘旁边", s.TaskbarLyrics, func() {
+				sides := []string{"", "left", "right"}
+				labels := []string{"自动", "左侧", "右侧"}
+				chosen := labels[0]
+				for j, side := range sides {
+					if side == s.TaskbarLyricsSide {
+						chosen = labels[j]
+					}
+				}
+				k.choose("taskbar-lyrics-side", "任务栏歌词位置", chosen, labels, func(i int) {
+					s.TaskbarLyricsSide = sides[i]
+					a.tb.placed = tbRect{}
+					a.placeTaskbarLyrics()
+					a.changed()
+				})
+			})
+		})
+	}
 	k.group("歌词内容", func() {
 		k.row("原文下方", "意译是翻译，音译是日语、韩语等的读音；播放页歌词上方和播放栏的翻译按钮也能切换", func() {
 			under := a.lyricUnder()
 			a.segmentedControl(k.c.Key("lyric-under"), &under, lyricUnderLabels, true, a.setLyricUnder)
 		})
 		k.row("丝滑滚动", "唱到哪填到哪：跟桌面歌词一样一道光扫过去，一个字母一个字母地亮，按词亮，或者不亮——整句一起出来；折行的句子两种填充都按字母走", func() {
-			labels := []string{"卡拉OK式扫光", "拉丁字母逐字", "逐字高亮", "关"}
+			labels := []string{"卡拉OK式扫光", "拉丁字母逐字", "逐词高亮", "关"}
 			mode := a.lyricFill()
 			chosen := labels[0]
 			switch mode {
@@ -325,7 +378,18 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 				a.changed()
 			})
 		})
-		k.row("其他来源逐字歌词", "网易云只有逐行歌词时，从 AMLL 歌词库或酷狗找逐字歌词", func() {
+		k.sub("无逐字歌词时仍填充", "整首歌只有整行歌词、没有逐字歌词时，也按丝滑滚动一句一句点亮；关掉它，这些歌就和「关」一样整句一起亮，也不从别处补逐字歌词", a.lyricFill() != "off", func() {
+			k.toggle("fill-no-words", "无逐字歌词时仍填充", &s.FillNoWords, false, func() {
+				noWordsFillOn.Store(s.FillNoWords)
+				if a.pl != nil {
+					// The lyrics of what plays are taken again: with the fill
+					// off, word-timed ones found elsewhere give way to the
+					// song's own lines (the user, 2026-12-15).
+					a.pl.ReloadLyrics(func(netease.Track) bool { return true })
+				}
+			})
+		})
+		k.row("其他来源逐字歌词", "网易云只有逐行歌词时，从 AMLL 歌词库或酷狗找逐字歌词；「无逐字歌词时仍填充」关掉时不找", func() {
 			k.toggle("more-words", "其他来源逐字歌词", &s.MoreWords, false, func() { moreWordsOn.Store(s.MoreWords) })
 		})
 		k.row("隐藏制作信息", "不显示作词、作曲、编曲、演唱等署名行，开头的制作名单和「制作信息」的标题一起收起", func() {
@@ -344,53 +408,7 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 			k.toggle("stage-hires", "高清动态文字", &s.StageHiRes, false, nil)
 		})
 	})
-	k.group("桌面歌词", func() {
-		k.row("桌面歌词", "在其他窗口之上显示当前歌词", func() {
-			k.toggle("desk-lyrics", "桌面歌词", &s.DeskLyrics, false, a.applyDeskLyrics)
-		})
-		k.sub("样式", "鼠标移到歌词上点“样式”也能切换", s.DeskLyrics, func() {
-			labels := make([]string, len(deskStyles))
-			chosen := deskStyles[0].label
-			for i, d := range deskStyles {
-				labels[i] = d.label
-				if d.id == s.DeskStyle {
-					chosen = d.label
-				}
-			}
-			k.choose("desk-style", "桌面歌词样式", chosen, labels, func(i int) {
-				s.DeskStyle = deskStyles[i].id
-				a.changed()
-			})
-		})
-		k.sub("字号", "", s.DeskLyrics, func() {
-			labels, values := scaleChoices(int(deskScaleMin*100), int(deskScaleMax*100))
-			k.choose("desk-scale", "桌面歌词字号", scaleLabel(s.DeskScale), labels, func(i int) {
-				s.DeskScale = values[i]
-				a.changed()
-			})
-		})
-		k.sub("锁定", "鼠标穿过歌词，不挡住下面的内容", s.DeskLyrics, func() {
-			k.toggle("desk-lock", "锁定桌面歌词", &s.DeskLock, false, a.applyDeskLyrics)
-		})
-		k.sub("逐字高亮", "", s.DeskLyrics, func() {
-			k.toggle("desk-words", "逐字高亮", &s.DeskWords, false, nil)
-		})
-		k.sub("竖排", "歌词竖着排列，一字一行，翻译在左侧", s.DeskLyrics, func() {
-			vertical := s.DeskVertical
-			k.toggle("desk-vertical", "竖排桌面歌词", &vertical, false, func() { a.setDeskVertical(vertical) })
-		})
-		k.sub("停止播放时隐藏", "暂停或停止后自动隐藏，继续播放时再出现", s.DeskLyrics, func() {
-			k.toggle("desk-hide-stopped", "停止播放时隐藏桌面歌词", &s.DeskHideStopped, false, nil)
-		})
-		if runtime.GOOS == "windows" {
-			k.sub("全屏时也显示", "关闭时，玩全屏游戏或看全屏视频会自动隐藏桌面歌词，避免掉帧", s.DeskLyrics, func() {
-				k.toggle("desk-over-fullscreen", "全屏时也显示桌面歌词", &s.DeskOverFullscreen, false, nil)
-			})
-			k.sub("录屏隐身", "OBS、录屏软件和截图里看不到桌面歌词，录出来的画面里只有它后面的内容；需要 Windows 10 2004 及以上", s.DeskLyrics, func() {
-				k.toggle("desk-no-capture", "录屏隐身", &s.DeskNoCapture, false, a.applyDeskNoCapture)
-			})
-		}
-	})
+
 	k.group("歌词视频", func() {
 		k.row("画面", "导出的视频是横屏 1080p、720p，还是竖屏 1080×1920", func() {
 			labels := make([]string, len(videoSizes))
@@ -640,9 +658,12 @@ func (a *app) materialGroup(k *settingsKit) {
 
 func (a *app) settingsAppearancePage(k *settingsKit) {
 	c, s := k.c, &a.settings
+	if !k.probe && !k.searching {
+		a.lookPicture(k)
+	}
 	a.settingsThemeGroup(k)
 	a.materialGroup(k)
-	k.group("动效", func() {
+	k.group("动效与省电", func() {
 		k.row("界面动画", "精简时只保留淡入淡出", func() {
 			modes := []string{"", "lite", "off"}
 			i := 0
@@ -677,6 +698,13 @@ func (a *app) settingsAppearancePage(k *settingsKit) {
 				a.changed()
 			}
 		})
+		k.row("省电模式", "一键关闭玻璃、封面旋转、微光和动态背景；再关一次恢复原样", func() {
+			on := s.PowerSaver
+			sw := settingSwitch(c.Key("power-saver"), &on).Label("省电模式")
+			if sw.Changed() {
+				a.setPowerSaver(on)
+			}
+		})
 	})
 	k.group("文字", func() {
 		k.row("界面缩放", "也可以按 Ctrl 加 + 或 - 调整，Ctrl 加 0 恢复", func() {
@@ -695,9 +723,15 @@ func (a *app) settingsAppearancePage(k *settingsKit) {
 
 func (a *app) settingsHomePage(k *settingsKit) {
 	s := &a.settings
-	a.deckSettings(k)
+	if k.probe || k.searching {
+		a.deckSettings(k)
+	} else {
+		a.homePicture(k)
+	}
 	k.group("侧边栏", func() {
-		a.sideSettings(k)
+		if k.probe || k.searching {
+			a.sideSettings(k)
+		}
 		k.rowOf(settingRow{label: "侧边栏大小", desc: "歌单、专辑的封面和文字大小",
 			tip: "拖动侧边栏右边缘可以调整宽度，双击边缘恢复"}, func() {
 			labels := make([]string, len(sidebarSizes))

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -70,6 +71,7 @@ func (a *app) openArtist(id int64) { a.openPage(route{page: pageArtist, id: id})
 // follow them; tests replace them.
 var (
 	artistDetail      = netease.ArtistDetail
+	artistFactsOf     = netease.ArtistFactsOf
 	artistLatestSongs = netease.ArtistLatestSongs
 	albumsBy          = netease.ArtistAlbums
 	accountEvents     = netease.Events
@@ -81,6 +83,7 @@ var (
 // asked for.
 type artistData struct {
 	profile       *netease.ArtistProfile
+	facts         *netease.ArtistFacts // what their page says of them, once read
 	loading       bool
 	err           string
 	latest        []netease.Track
@@ -142,13 +145,19 @@ func (a *app) loadArtist(id int64) {
 	d.loading, d.err = true, ""
 	go func() {
 		ar, err := artistDetail(id)
+		var facts netease.ArtistFacts
+		if err == nil {
+			// Their badge, roles and followers: a second ask, so that the page
+			// comes up with the songs even when that one fails.
+			facts = artistFactsOf(ar.ID, ar.AccountID)
+		}
 		a.post(func() {
 			d.loading = false
 			if err != nil {
 				d.err = "歌手加载失败"
 				return
 			}
-			d.profile = ar
+			d.profile, d.facts = ar, &facts
 			// Their events are their account's, which their profile names.
 			if a.artistTab == artistEvents && a.route == (route{page: pageArtist, id: id}) {
 				a.loadEvents(id)
@@ -420,11 +429,30 @@ func (a *app) artistHeader(c *ui.Context, d *artistData) {
 			if aka := distinct(append([]string{ar.Trans}, ar.Alias...)); len(aka) > 0 {
 				meta = append(meta, strings.Join(aka, " / "))
 			}
+			if f := d.facts; f != nil && f.Identity != "" {
+				// What NetEase knows them as, "唱作音乐人" and the like: in the
+				// line about them, not a badge of its own — one "歌手" at the
+				// top of the page is enough (the user, 2026-12-06).
+				meta = append(meta, f.Identity)
+			}
 			if ar.MusicSize > 0 {
 				meta = append(meta, fmt.Sprintf("%d 首歌曲", ar.MusicSize))
 			}
 			if ar.AlbumSize > 0 {
 				meta = append(meta, fmt.Sprintf("%d 张专辑", ar.AlbumSize))
+			}
+			if f := d.facts; f != nil {
+				// Their followers, as NetEase's artist page counts them.
+				if f.Fans > 0 {
+					meta = append(meta, fanCount(f.Fans)+" 粉丝")
+				}
+				if age, ok := f.Age(time.Now()); ok {
+					meta = append(meta, fmt.Sprintf("%d 岁", age))
+				}
+				// What they are credited with: 作词, 作曲, 演唱.
+				if roles := distinct(f.Roles); len(roles) > 0 {
+					meta = append(meta, strings.Join(roles, " / "))
+				}
 			}
 			ui.Text(c, strings.Join(meta, " · ")).FontSize(13).TextColor(p.muted)
 			a.introLine(c, ar.Name+" 的介绍", ar.BriefDesc, ar.ID)
@@ -476,6 +504,39 @@ func (a *app) artistHeaderSkeleton(c *ui.Context, s shimmer) {
 	a.section(c, "歌曲")
 }
 
+// fanCount writes a number of followers as NetEase shows it: whole thousands
+// below ten thousand, and the ten-thousands above that, one decimal place
+// while it still reads, so that 11336349 is "1133.6 万".
+func fanCount(n int) string {
+	switch {
+	case n < 1000:
+		return fmt.Sprintf("%d", n)
+	case n < 10000:
+		return fmt.Sprintf("%s", thousands(n))
+	case float64(n) < 1e8:
+		v := float64(n) / 1e4
+		if v < 100 {
+			return fmt.Sprintf("%.1f 万", v)
+		}
+		return fmt.Sprintf("%.0f 万", v)
+	default:
+		return fmt.Sprintf("%.1f 亿", float64(n)/1e8)
+	}
+}
+
+// thousands groups digits in threes: 8540 is "8,540".
+func thousands(n int) string {
+	s := fmt.Sprintf("%d", n)
+	out := s[:len(s)%3]
+	for i := len(s) % 3; i < len(s); i += 3 {
+		if out != "" {
+			out += ","
+		}
+		out += s[i : i+3]
+	}
+	return out
+}
+
 // distinct returns ss without empty strings, nor any after its first: an
 // artist's translated name is often among their aliases too.
 func distinct(ss []string) []string {
@@ -487,3 +548,4 @@ func distinct(ss []string) []string {
 	}
 	return out
 }
+

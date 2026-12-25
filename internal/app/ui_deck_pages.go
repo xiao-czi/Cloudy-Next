@@ -392,7 +392,13 @@ func (a *app) deckTabs(c *ui.Context, pages []deckPage) {
 						ui.Text(c, short).FontSize(10).FontWeight(800).SingleLine()
 					} else {
 						for _, ch := range short {
-							ui.Text(c, string(ch)).FontSize(10.5).FontWeight(700).LineHeight(1.1)
+							// A half of the bookmark each, the character centered
+							// in it: the line a font's metrics ask for is taller
+							// than a half of the shortest bookmark, and would run
+							// out of it (#482).
+							ui.Box(c).Height((deckTabH - 2) / 2).Center().Children(func() {
+								ui.Text(c, string(ch)).FontSize(10.5).FontWeight(700).LineHeight(1)
+							})
 						}
 					}
 				})

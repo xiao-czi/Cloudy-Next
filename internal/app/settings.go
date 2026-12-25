@@ -14,6 +14,10 @@ import (
 // settings are the listener's choices, kept in settings.json in the user
 // data directory.
 type settings struct {
+	// SourcePlugin is the online source used for search and playback:
+	// "" or "netease" for the built-in NetEase, "qq" or "kugou" for the
+	// bundled source plugins.
+	SourcePlugin string `json:"sourcePlugin,omitempty"`
 	// Notch shows the quick player around the notch: the listener turns
 	// it on.
 	Notch bool `json:"notch"`
@@ -61,6 +65,15 @@ type settings struct {
 	NpLight bool `json:"npLight"`
 	// GlowLevel is how strong that glow is, from 0 to 1.
 	GlowLevel float64 `json:"glowLevel"`
+	// LyricGlowOff takes the glow off the line sung alone, the progress bar and
+	// the volume keeping theirs (the user, 2026-12-06). Kept as the off, so a
+	// profile from before has the glow on.
+	LyricGlowOff bool `json:"lyricGlowOff,omitempty"`
+	// AnalysisAlways measures the analysis (the spectrum, the loudness, the
+	// tempo) while the analysis pane is closed too, in the background: the
+	// pane then opens on a history rather than on silence, at the cost of
+	// the measuring itself (the user, 2026-12-07).
+	AnalysisAlways bool `json:"analysisAlways,omitempty"`
 	// GlassClear is how clear the glass of the player bar is, from 0 to 1,
 	// and GlassBend how far it bends what shows through.
 	GlassClear float64 `json:"glassClear"`
@@ -93,10 +106,10 @@ type settings struct {
 	// rather than floating as a round capsule (by default), whatever its
 	// material: glass, or plain where there is none (#69).
 	BarDocked bool `json:"barDocked,omitempty"`
-	// IgnoreSystemTransparency keeps the app's own glass while Windows's
-	// transparency effects are off: the app draws it itself, and some turn
-	// those off for the taskbar's look, not to keep apps opaque (#69).
-	IgnoreSystemTransparency bool `json:"ignoreSystemTransparency,omitempty"`
+	// FrameRate is how often the app's own motion asks for a frame: "" for
+	// each the display draws (满帧), "60" for sixty a second (the user,
+	// 2026-12-06). The power saver asks for 30 whatever it says.
+	FrameRate string `json:"frameRate,omitempty"`
 	// PageImage is the main window's own background picture, a copy kept
 	// in the app's data (page_image.go), "" for none; PageImageShow how
 	// much of it shows through the window's color, 0 for the default, and
@@ -190,9 +203,26 @@ type settings struct {
 	DeskScale  float64 `json:"deskScale,omitempty"`
 	DeskX      int     `json:"deskX,omitempty"`
 	DeskY      int     `json:"deskY,omitempty"`
+	// TaskbarLyrics shows the line sung in the Windows taskbar's free room,
+	// on TaskbarLyricsSide: "" where there is most room (left of a centered
+	// taskbar's Start button), "left" or "right" (by the tray).
+	TaskbarLyrics     bool   `json:"taskbarLyrics,omitempty"`
+	TaskbarLyricsSide string `json:"taskbarLyricsSide,omitempty"`
 	// DeskWords lights the line sung word by word, as it is sung; off, the
 	// whole line is lit at once.
 	DeskWords bool `json:"deskWords"`
+	// LyricKaraoke fills the line as it is sung, a sweep of light running
+	// along it as QQ Music's karaoke lyrics do, rather than each word
+	// lighting at once.
+	LyricKaraoke bool `json:"lyricKaraoke,omitempty"`
+	// LyricSlide glides the lines with the song, over the last second of
+	// each line, rather than at the line breaks: the list keeps moving, and
+	// the line sung has come to rest where it belongs as it starts.
+	LyricSlide bool `json:"lyricSlide"`
+	// DeskNoCapture keeps the desktop lyrics out of what is recorded or
+	// captured of the screen: OBS, a game's recorder, a screenshot. Windows
+	// 10 2004 and later only.
+	DeskNoCapture bool `json:"deskNoCapture,omitempty"`
 	// DeskOverFullscreen keeps the desktop lyrics showing while a game or
 	// a video is full screen in front; off, they hide until it leaves, for
 	// a window over a full-screen game costs it frames.
@@ -215,7 +245,9 @@ type settings struct {
 	DeskColor string `json:"deskColor,omitempty"`
 	// ChorusMarks shows the choruses on the progress bars (#94): off
 	// unless turned on, also for those updating.
-	ChorusMarks bool `json:"chorusMarks,omitempty"`
+	ChorusMarks  bool              `json:"chorusMarks,omitempty"`
+	PluginStates map[string]string `json:"pluginStates,omitempty"`
+	Transition   string            `json:"transition,omitempty"` // "", "fade", "smart"
 	// DeskFont is the desktop lyrics' own font, "" for the lyrics'.
 	DeskFont string `json:"deskFont,omitempty"`
 	// DeskDown keeps the desktop lyrics down on the desktop, under the
@@ -238,6 +270,19 @@ type settings struct {
 	// NpWholeLines lights the line sung in Now Playing whole, at once,
 	// rather than word by word as it is sung.
 	NpWholeLines bool `json:"npWholeLines,omitempty"`
+	// FillNoWords keeps the fill on for a song whose lyrics come whole
+	// lines at a time, with no word times: its letters light across the
+	// line as it is sung, rather than the line lighting at once as with
+	// 丝滑滚动 关 (the user, 2026-12-13).
+	FillNoWords bool `json:"fillNoWords"`
+	// ArrowHoldSpeed plays at twice the speed while → is held down in Now
+	// Playing, more than a moment, rather than seeking on; a tap still
+	// seeks (the user, 2026-12-13).
+	ArrowHoldSpeed bool `json:"arrowHoldSpeed"`
+	// LyricFill is how the line sung fills: "sweep", a cut running along it
+	// as the desktop lyrics run, or "glyph", a letter at a time (the user,
+	// 2026-12-05).
+	LyricFill string `json:"lyricFill,omitempty"`
 	// HideCredits leaves the lines naming who made a song, as 作词 and
 	// 作曲, out of the lyrics shown.
 	HideCredits bool `json:"hideCredits,omitempty"`
@@ -350,6 +395,28 @@ type settings struct {
 	// LyricRoman shows over each line how it reads in Latin letters (音译),
 	// as the desktop lyrics do (DeskRoman), for the lyrics that have it.
 	LyricRoman bool `json:"lyricRoman,omitempty"`
+	// VideoFPS is the frame rate of the lyrics video exported
+	// (lyricvideo.go): 24, 30 or 60. VideoSize its frame: 1080p, 720p or
+	// vertical. VideoHighlight fills the line sung with light as it is
+	// sung, and VideoScroll rolls the lines past rather than one at a time.
+	// VideoFolder is where they go; empty for the downloads folder.
+	VideoFPS       int    `json:"videoFPS,omitempty"`
+	VideoSize      string `json:"videoSize,omitempty"`
+	VideoHighlight bool   `json:"videoHighlight"`
+	VideoScroll    bool   `json:"videoScroll"`
+	VideoFolder    string `json:"videoFolder,omitempty"`
+	// VideoPill draws the capsule under the desktop lyrics' words in the
+	// transparent cut; off, only the words, on nothing (the user,
+	// 2026-12-05).
+	VideoPill bool `json:"videoPill"`
+	// VideoPillAlpha is how opaque that capsule is, 0 to 1: cut down, what
+	// the video is laid over shows through it (the user, 2026-12-06).
+	VideoPillAlpha float64 `json:"videoPillAlpha"`
+	// VideoTextAlpha is how opaque the words of that cut are, 0 to 1, apart
+	// from the capsule behind them: the two are tuned on their own so that
+	// the words can stay plain while the capsule goes faint, or the other
+	// way round (the user, 2026-12-08).
+	VideoTextAlpha float64 `json:"videoTextAlpha"`
 	// DownloadQuality is the level songs download at; empty for Quality.
 	DownloadQuality string `json:"downloadQuality,omitempty"`
 	// DownloadDirs and DownloadName lay downloads out in DownloadFolder:
@@ -410,15 +477,19 @@ type settings struct {
 	pathErr error  // startup could not locate the profile, unlike deliberately unsaved defaults
 	// loaded is whether they came from a file: the app ran here before.
 	loaded bool
-	// opaque is the desktop asking for opaque surfaces (Windows's
-	// transparency effects off): the glass the app draws itself, the player
-	// bar's, the panes' and the lenses', is solid then. It is not saved:
-	// view sets it from the desktop's preferences.
+	// opaque was the desktop asking for opaque surfaces (Windows's
+	// transparency effects off), which made the glass the app draws itself
+	// solid. It stays false now: the glass shows wherever it was chosen,
+	// whatever the desktop says (the user, 2026-12-06). Not saved.
 	opaque bool
 }
 
 func defaultSettings() settings {
-	return settings{UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true, LyricBlur: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true}
+	// The glass as the listener kept it, and as the app starts out: liquid
+	// glass everywhere, as clear as it goes and bending nothing, with the
+	// colors of what plays behind the sidebar and the main pane, and the
+	// player bar a capsule floating over them (the user, 2026-12-07).
+	return settings{UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 1, GlassBend: 0, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true, LyricBlur: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true, LyricSlide: true, FillNoWords: true, ArrowHoldSpeed: true, VideoFPS: 30, VideoSize: "1080p", VideoHighlight: true, VideoScroll: true, VideoPill: true, VideoPillAlpha: 1, VideoTextAlpha: 1}
 }
 
 func (s settings) playerGlass() bool {
@@ -634,6 +705,29 @@ func loadSettingsFrom(path string) settings {
 			s = defaultSettings()
 		} else {
 			s.loaded = true
+			// 沉浸环绕声 is gone from the qualities: a listener who chose it
+			// hears the lossless it was beside (1.4.6).
+			if s.Quality == "sky" {
+				s.Quality = "lossless"
+			}
+			if s.DownloadQuality == "sky" {
+				s.DownloadQuality = "lossless"
+			}
+			// 律动 has no switch any more: the lines glide with the song for
+			// everyone, a setting left off from before notwithstanding (the
+			// user, 2026-12-05).
+			s.LyricSlide = true
+			// 丝滑滚动 is a choice of two fills, not on and off: a setting left
+			// off from before fills all the same (the user, 2026-12-05).
+			s.LyricKaraoke = true
+			// 全局液态玻璃 is gone: the window is the cover's colors with a
+			// glass bar and glass panels, as the presets leave it, whatever
+			// a profile from before says (the user, 2026-12-06). The panes
+			// keep the liquid glass it gave them.
+			if s.GlobalGlass {
+				s.MenuLiquid, s.DialogLiquid = new(true), new(true)
+			}
+			s.GlobalGlass = false
 		}
 	}
 	s.path = path
@@ -670,13 +764,19 @@ func (s settings) applyAppearance() {
 	}
 }
 
-// qualityLevel is the stream level NetEase names a quality by.
+// qualityLevels are the stream levels NetEase names a quality by, from the
+// lowest: the ones of its "获取歌曲音质（新版）", the immersive qualities
+// among them (高清臻音, 臻音全景声, 杜比全景声). 沉浸环绕声 (sky) was one,
+// and gone: NetEase serves it for almost no song now (the user, 2026-12-05).
 var qualityLevels = []struct{ level, label string }{
 	{"standard", "标准（128k）"},
 	{"higher", "较高（192k）"},
 	{"exhigh", "极高（320k）"},
 	{"lossless", "无损（FLAC）"},
 	{"hires", "Hi-Res"},
+	{"jyeffect", "高清臻音"},
+	{"vivid", "臻音全景声"},
+	{"dolby", "杜比全景声"},
 	{"jymaster", "超清母带"},
 }
 

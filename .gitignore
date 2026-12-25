@@ -4,3 +4,7 @@ mygo_windows_*.syso
 /netease-music-mygo
 /node_modules/
 .DS_Store
+
+/dist/
+/build-next/
+/shot*/

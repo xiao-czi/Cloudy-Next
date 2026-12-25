@@ -79,6 +79,7 @@ func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]m
 	}
 	files := []menuAction{save, {label: "下载歌词", icon: iconLyrics, do: func() { a.openLyricDownload(song) }}}
 	files = append(files, a.ownLyricsActions(song)...)
+	files = append(files, a.mvMenus(song)...)
 	if tr.Album.PicURL != "" {
 		files = append(files, a.coverAction(tr))
 	}
@@ -294,9 +295,6 @@ func (a *app) qualityAction(tr *netease.Track) menuAction {
 	note := ""
 	for _, q := range qualityLevels {
 		on := q.level == a.settings.Quality
-		if on {
-			note = qualityShort(q.label)
-		}
 		size, sizeKnown := int64(0), false
 		if served != nil {
 			// What the song is not served at is not offered: asked for, it
@@ -307,6 +305,12 @@ func (a *app) qualityAction(tr *netease.Track) menuAction {
 				continue
 			}
 			sizeKnown = true
+		}
+		if on {
+			// Said only where the song is served at it: named on a song that
+			// has it not, the row promised Hi-Res the file never played and
+			// the badge under the bar called 无损 (the user, 2026-12-18).
+			note = qualityShort(q.label)
 		}
 		tag, locked := levelNeeds(q.level), a.levelLocked(q.level)
 		if cloud {

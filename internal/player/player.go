@@ -56,6 +56,10 @@ type Player struct {
 	// PodcastSpeed is how fast episodes play, their pitch kept: 0 or 1 as
 	// recorded. Songs play as they are.
 	PodcastSpeed float64
+	// HoldSpeed, above 0, is how fast what plays plays for now, whatever it
+	// is: a key held down on Now Playing plays at twice the speed, and it
+	// goes back as it is let go (the user, 2026-12-13).
+	HoldSpeed float64
 
 	// Listened, if set, hears how long a track was listened to, once the
 	// listener moves on from it or it plays to its end.
@@ -75,6 +79,7 @@ type Player struct {
 	queue   []netease.Track
 	order   []int // the queue's indices in play order: shuffled or not
 	at      int   // where in order the current track is, -1 for none
+	prev    prevSpot
 	shuffle bool
 	repeat  RepeatMode
 	volume  float64
@@ -121,6 +126,8 @@ type Player struct {
 	// Crossfade, if set, is how long songs fade into each other as one
 	// ends: 0 for not at all.
 	Crossfade func() time.Duration
+	// Smart, if set, selects beat-aware "smart mix" for that crossfade.
+	Smart func() bool
 
 	pre        *preload      // the next track, loading as this one nears its end
 	watchDone  chan struct{} // closed to stop watching the track's end
@@ -322,6 +329,7 @@ func (p *Player) playQueue(tracks []netease.Track, start int, from time.Duration
 		return
 	}
 	p.endRadio()
+	p.prev = prevSpot{}
 	start = min(max(start, 0), len(tracks)-1)
 	p.queue = append([]netease.Track(nil), tracks...)
 	p.order = make([]int, len(p.queue))
@@ -639,7 +647,60 @@ func (p *Player) Next() {
 		p.awaitFeed()
 		return
 	}
-	p.load(at)
+	from := p.prevFrom(at)
+	p.rememberPrev()
+	if from > 0 {
+		p.loadSkipping(at, 0, true, from, 1)
+	} else {
+		p.load(at)
+	}
+}
+
+// prevSpot is where the track just left by Next or Prev was playing, so
+// that a mistaken skip can be undone in the other direction within
+// prevSpotWindow, unless the track was already near its end (90% or more).
+type prevSpot struct {
+	at    int
+	track int64
+	pos   time.Duration
+	when  time.Time
+}
+
+const prevSpotWindow = 15 * time.Second
+
+// rememberPrev records where the current track is before Next or Prev
+// leaves it.
+func (p *Player) rememberPrev() {
+	if p.at < 0 || p.at >= len(p.order) || p.track == nil {
+		p.prev = prevSpot{}
+		return
+	}
+	dur := p.Duration()
+	if dur <= 0 {
+		dur = p.track.Length()
+	}
+	pos := p.Position()
+	if dur <= 0 || pos < 0 || pos*10 >= dur*9 {
+		p.prev = prevSpot{}
+		return
+	}
+	p.prev = prevSpot{at: p.at, track: p.track.ID, pos: pos, when: time.Now()}
+}
+
+// prevFrom returns the saved position to resume the track at queue order
+// index at when Prev is pressed, or zero.
+func (p *Player) prevFrom(at int) time.Duration {
+	sp := p.prev
+	if sp.track == 0 || sp.at != at || at < 0 || at >= len(p.order) {
+		return 0
+	}
+	if p.queue[p.order[at]].ID != sp.track {
+		return 0
+	}
+	if age := time.Since(sp.when); age < 0 || age > prevSpotWindow {
+		return 0
+	}
+	return sp.pos
 }
 
 // Prev plays the track before this one, however far this one has played:
@@ -653,7 +714,9 @@ func (p *Player) Prev() {
 	if at < 0 {
 		at = len(p.order) - 1
 	}
-	p.loadSkipping(at, 0, true, 0, -1)
+	from := p.prevFrom(at)
+	p.rememberPrev()
+	p.loadSkipping(at, 0, true, from, -1)
 }
 
 // Jump plays the queue's track i.
@@ -661,6 +724,7 @@ func (p *Player) Jump(i int) {
 	for k, v := range p.order {
 		if v == i {
 			p.choose()
+			p.prev = prevSpot{}
 			p.load(k)
 			return
 		}
@@ -1189,6 +1253,10 @@ func (p *Player) open(t netease.Track, level string) (*netease.Stream, stream, e
 
 var songURL = netease.SongURLContext
 
+// PluginStream, if set, fetches the audio stream of a track from a plugin
+// source (Source != "" and != "netease").
+var PluginStream func(ctx context.Context, t netease.Track, level string) (*netease.Stream, error)
+
 // lyricsOf fetches a song's lyrics; tests keep it off the network.
 var lyricsOf = netease.LyricsWithRoman
 
@@ -1252,7 +1320,15 @@ func (p *Player) openContext(ctx context.Context, t netease.Track, level string)
 		// song alone; it is never treated as a missing playback right.
 		p.Cache.remove(path)
 	}
-	info, err := songURL(ctx, t.ID, level)
+	var err error
+	if t.Source != "" && t.Source != "netease" {
+		if PluginStream == nil {
+			return nil, nil, errors.New("未接入插件音源")
+		}
+		info, err = PluginStream(ctx, t, level)
+	} else {
+		info, err = songURL(ctx, t.ID, level)
+	}
 	if err != nil {
 		// A type the player cannot take, from the cloud drive (APE, OGG):
 		// said so, and skipped, rather than stopping on NetEase's word for
