@@ -142,14 +142,10 @@ func (a *app) lyricFill() string {
 }
 
 // noWordsFill says whether a line the lyric gives no word times for fills as
-// it is sung: 丝滑滚动 fills such a line letter by letter, unless the listener
-// turns the fill off for lyrics that come whole lines at a time, which then
-// light at once as with 丝滑滚动 关 (the user, 2026-12-13).
+// it is sung. It is forced off, and its setting was removed (the user,
+// 2026-12-26): such a line lights whole, as with 丝滑滚动 关.
 func (a *app) noWordsFill() bool {
-	if a.lyricFill() == "off" {
-		return false
-	}
-	return a.settings.FillNoWords
+	return false
 }
 
 // lineSungEnd is when a line's last word is sung: the line is over then, not

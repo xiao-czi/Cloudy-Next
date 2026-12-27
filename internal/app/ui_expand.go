@@ -337,16 +337,22 @@ func (a *app) dialog(c *ui.Context, key string, dim float32, open *bool, fn func
 // opened from a control (growFrom with its key) flies out of it, its glass
 // growing as it goes, and back into it as it closes.
 func (a *app) dialogProgress(c *ui.Context, key string, dim float32, open *bool, fn func(panel ui.Element, progress float32, dismissed bool)) bool {
+	instant := a.softRender
+	if instant && !*open {
+		return false
+	}
 	from, fromR, fly := a.growSource(key, *open)
 	// A pane built of glass of its own (dialogPlaced) grows out of what opened
 	// it by placing the glass, not by moving it: a clip under a transform is
 	// drawn on the CPU, which draws no glass, so a glazed pane flown out went
 	// white and back, frame after frame (the user, 2026-12-06).
-	grow := fly && a.dialogPlaced && a.motion == motionFull && a.settings.panelGlass()
+	grow := fly && a.dialogPlaced && a.motion == motionFull && a.settings.panelGlass() && !instant
 	a.dialogPlaced = false
-	fly = a.dialogFlies(fly) && !grow
+	fly = a.dialogFlies(fly) && !grow && !instant
 	var k float32
 	switch {
+	case instant:
+		k = 1
 	case grow:
 		if g := a.growKeep(key); *open && !g.laid {
 			k = a.growHold(c, key)

@@ -107,13 +107,9 @@ func (a *app) feedbackCard(c *ui.Context, ink paneInk) {
 				return
 			}
 			// Mail goes through a form some networks cannot reach, and is
-			// off: the author's Bilibili messages, and the issues on GitHub
-			// last, on the right, the way.
+			// off; feedback goes through the issue form on GitHub.
 			if feedbackMailOpen && settingButton(c.Key("feedback-send"), ink, "用邮件发送", nil, f.sending || empty, false).Clicked() {
 				a.sendFeedback()
-			}
-			if settingButton(c.Key("feedback-bilibili"), ink, "发到 B 站私信", nil, empty, false).Clicked() {
-				a.feedbackToBilibili()
 			}
 			if primaryButton(c.Key("feedback-issue"), "去 Issue 反馈", iconExternal, a.pal, false).Clicked() {
 				a.feedbackToIssue()

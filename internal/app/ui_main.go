@@ -147,6 +147,11 @@ func (a *app) view(c *ui.Context) {
 		a.coverFlightView(c)
 		a.nowPlayingLayer(c, npOpen, npSettled)
 		a.splash(c)
+		// Keeps the software-rendering fallbacks in step with the window: a
+		// small, invisible probe that paints nothing and only reports how the
+		// frame is drawn.
+		ui.Box(c.Key("render-probe")).Absolute().Top(0).Left(0).Size(1, 1).PassThrough().
+			Draw(func(p *ui.Painter, _ ui.Rect) { a.softRender = !p.Accelerated() })
 	})
 	a.dialogsUp = 0 // counted as they are built, for the keys after (seekKeys)
 	// Under the dialogs its songs' menus open.
@@ -208,6 +213,14 @@ func (a *app) view(c *ui.Context) {
 			a.seekKeys(c)
 		}
 	}
+	if a.toastHold && !a.holdSpeedToastActive() {
+		if a.toast != "" && a.toastAs == "state:seek-hold" {
+			a.toast, a.toastAs, a.toastFor, a.toastAction, a.toastDo = "", "", 0, "", nil
+		} else {
+			c.CloseToast("state:seek-hold")
+		}
+		a.toastHold = false
+	}
 	if a.toast != "" {
 		t := ui.Toast{ID: a.toastAs, Title: a.toast}
 		if a.toastAs == "" {
@@ -220,8 +233,8 @@ func (a *app) view(c *ui.Context) {
 		}
 		// A switch saying what it turned to has its say and goes: four
 		// seconds of it sat over the lyrics long after it was read (the
-		// user, 2026-12-05).
-		if a.toastFor > 0 {
+		// user, 2026-12-05). A negative timeout stays until closed.
+		if a.toastFor != 0 {
 			t.Timeout = a.toastFor
 		}
 		c.AddToast(t)

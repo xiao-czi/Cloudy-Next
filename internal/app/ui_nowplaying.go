@@ -112,6 +112,15 @@ func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 		// On its way out, the window under it takes the clicks.
 		layer.PassThrough()
 	}
+	if a.softRender && a.settingsView.open && open {
+		// Software rendering cannot repaint the moving backdrop canvas and the
+		// whole lyrics page at every frame of the settings dialog without
+		// stalling; keep a still, dark stage behind the settings instead.
+		layer.Top(0).Left(0).Right(0).Bottom(0).Children(func() {
+			ui.Box(c.Key("now-playing-soft")).Fill().Background(ui.Hex("#141218"))
+		})
+		return
+	}
 	from := a.barBox
 	if from.W <= 0 {
 		from = ui.Rect{Y: h - playerBarHeight, W: w, H: playerBarHeight}

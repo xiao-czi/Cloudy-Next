@@ -103,6 +103,23 @@ func Fragment(dst vec4, pos vec2) vec4 {
 
 var fogShader = sync.OnceValue(func() *shader.Shader { return shader.MustCompile(fogSource) })
 
+// cpuBackdropPixels is the most pixels a backdrop scene may paint on the
+// CPU: at the full canvas a bokeh scene took over three seconds a frame.
+const cpuBackdropPixels = 2048
+
+// cpuBackdropSize returns the canvas a scene painted on the CPU gets, with
+// the window's shape and no more than cpuBackdropPixels in all.
+func cpuBackdropSize(w, h float32) (int, int) {
+	if w <= 0 || h <= 0 {
+		return 1, 1
+	}
+	div := math.Sqrt(float64(w*h) / cpuBackdropPixels)
+	if div < 1 {
+		div = 1
+	}
+	return max(1, int(float64(w)/div)), max(1, int(float64(h)/div))
+}
+
 // backdropFrame is how often the fog is painted while it moves.
 const backdropFrame = time.Second / 30
 
@@ -121,6 +138,7 @@ type backdropCache struct {
 	fog    bool
 	style  string    // the scene of the fog (settings.FogStyle)
 	at     time.Time // when it was painted
+	waited bool      // the still one stood for a scene not ready yet
 	drift  float64   // the clouds' time, in seconds, which stops on pause
 	speed  float64   // how fast drift goes: 1 playing, 0 paused
 	level  barState
@@ -136,10 +154,11 @@ type backdropCache struct {
 // backdrop paints the backdrop behind Now Playing, still or fog.
 func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float32) {
 	pl := a.pl
-	fog, still := a.settings.Fog, c.Preferences().ReduceMotion
+	wantFog, still := a.settings.Fog, c.Preferences().ReduceMotion
 	style := a.settings.FogStyle
 	scene := backdropSceneOf(style)
 	cover := tint
+	fog := wantFog
 	if fog {
 		tint = a.settings.tintOf(scene.id, tint)
 	}
@@ -147,6 +166,13 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float
 		// The CPU, drawing the fog for want of a GPU, paints far fewer
 		// pixels, and those once a song: the fog stays still.
 		gpu := p.Accelerated()
+		waits := wantFog && gpu && !a.sceneReadyFirst(scene.id)
+		// The still one, until the scene can be drawn.
+		fog = wantFog && !waits
+		tint = cover
+		if fog {
+			tint = a.settings.tintOf(scene.id, cover)
+		}
 		div := float32(8)
 		if fog && gpu {
 			div = 2
@@ -158,20 +184,31 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float
 			// display's own pixels, which it is light enough for (about a
 			// millisecond at 2560×1600 on an integrated GPU).
 			cw, ch = int(r.W*p.Scale())+1, int(r.H*p.Scale())+1
+		} else if fog && !gpu {
+			// The CPU paints a scene shader pixel by pixel, so keep its canvas
+			// tiny: the scenery is soft and scales up without showing blocks,
+			// while a full-size canvas took seconds and froze the app.
+			cw, ch = cpuBackdropSize(r.W, r.H)
 		}
 		bd := &a.backdropCache
+		now := p.Now()
+		wasWaited := bd.waited
+		bd.waited = waits
+		if wasWaited && !waits && bd.canvas != nil {
+			// The scene comes in over the still one shown for it.
+			bd.canvas, bd.before, bd.fadeAt = nil, bd.canvas, now
+		}
 		bd.cover = cover
 		if bd.canvas != nil {
 			if w, h := bd.canvas.Size(); w != cw || h != ch {
 				bd.canvas, bd.before = nil, nil
 			}
 		}
-		now := p.Now()
 		if bd.canvas != nil && (bd.art != art || bd.tint != tint) {
 			// Another song: the last one's stays as it was, fading out.
 			bd.canvas, bd.before, bd.fadeAt = bd.before, bd.canvas, now
 		}
-		moving := fog && gpu && !still
+		moving := fog && gpu && !still && !a.settingsView.open
 		var lv [player.Bands]float32
 		var live bool
 		if moving {

@@ -227,13 +227,22 @@ func (a *app) commentCountButton(c *ui.Context, tr *netease.Track, size float32,
 		n = cs.total
 	}
 	wrap := ui.Box(c).Width(countSlot(size, true)).Height(size + 16).AlignItems(ui.Start)
+	tip := ""
+	if cs := a.commentsFor(tr); cs.loaded {
+		tip = fmt.Sprintf("%d 条评论", n)
+		wrap.Tooltip(tip)
+	}
 	wrap.Children(func() {
 		on := a.npCommentsOut()
 		tint := color
 		if on {
 			tint = white
 		}
-		if commentIcon(c, size, tint, n > 0).Clicked() {
+		button := commentIcon(c, size, tint, n > 0)
+		if tip != "" {
+			button.Tooltip(tip)
+		}
+		if button.Clicked() {
 			if on {
 				a.npComments = false
 			} else {
@@ -241,26 +250,45 @@ func (a *app) commentCountButton(c *ui.Context, tr *netease.Track, size float32,
 			}
 		}
 		if n > 0 {
-			notchCount(c.Key("comment-count"), commentBadge(n), size, tint)
+			badge := notchCount(c.Key("comment-count"), commentBadge(n), size, tint)
+			if tip != "" {
+				badge.Tooltip(tip)
+			}
 		}
 	})
 	return wrap
 }
 
-// commentBadge is a count as NetEase's apps show one by a button: up to
-// 999+, then in 万 (w), up to 100w+.
-func commentBadge(n int) string {
+// redBadge formats a like count from its exact number, keeping the badge
+// short: 999, 9k+, 20w+, 600w+, 800w+. Any old abbreviated label is ignored
+// so large counts never fall back to capped text like 100w+ or 10w+.
+func redBadge(n int, _ string) string {
+	return shortCountBadge(n)
+}
+
+// shortCountBadge is the short count beside the heart and comment icons:
+// exact below 1,000, in k+ up to 9,999, and in w+ above that with the
+// trailing digits dropped down to the nearest 100w at most (6,666,666 ->
+// 600w+, 19,052,700 -> 1900w+, 249,536 -> 20w+).
+func shortCountBadge(n int) string {
 	switch {
 	case n < 1000:
 		return fmt.Sprint(n)
 	case n < 10000:
-		return "999+"
-	case n < 100000:
-		return fmt.Sprintf("%dw+", n/10000)
-	case n < 1000000:
-		return "10w+"
+		return fmt.Sprintf("%dk+", n/1000)
+	default:
+		w := n / 10000
+		p := 1
+		for p < 100 && w/p >= 10 {
+			p *= 10
+		}
+		return fmt.Sprintf("%dw+", w/p*p)
 	}
-	return "100w+"
+}
+
+// commentBadge uses the same short count beside the comment icon.
+func commentBadge(n int) string {
+	return shortCountBadge(n)
 }
 
 // barCommentButton is commentCountButton in the player bar, by the heart:
@@ -282,13 +310,18 @@ func (a *app) barCommentButton(c *ui.Context, tr *netease.Track, size float32, c
 		shown = 0
 	}
 	wrap := ui.Box(c).Width(countSlot(size, counted)).Height(size + 16).AlignItems(ui.Start).Label("播放栏评论")
+	tip := ""
+	if cs.loaded {
+		tip = fmt.Sprintf("%d 条评论", n)
+		wrap.Tooltip(tip)
+	}
 	wrap.Children(func() {
 		if !a.nowPlaying && a.songCommentsOut(tr.ID) {
 			color = a.pal.text
 		}
 		button := commentIcon(c, size, color, shown > 0)
-		if cs.loaded {
-			button.Tooltip(fmt.Sprintf("%d 条评论", n))
+		if tip != "" {
+			button.Tooltip(tip)
 		}
 		if button.Clicked() {
 			if a.nowPlaying {
@@ -298,7 +331,10 @@ func (a *app) barCommentButton(c *ui.Context, tr *netease.Track, size float32, c
 			}
 		}
 		if shown > 0 {
-			notchCount(c.Key("comment-count"), commentBadge(n), size, color)
+			badge := notchCount(c.Key("comment-count"), commentBadge(n), size, color)
+			if tip != "" {
+				badge.Tooltip(tip)
+			}
 		}
 	})
 	return wrap

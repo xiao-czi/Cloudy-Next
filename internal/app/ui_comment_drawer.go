@@ -69,7 +69,12 @@ func (a *app) drawComments(c *ui.Context, l commentDrawerLook) {
 	// showed no glass at all while it came in (the user, 2026-12-06).
 	drawer := ui.Column(c.Key(l.key)).Absolute().Top(l.top).Bottom(l.bottom).Width(l.w).
 		Right(16).Translate(slide, 0).Padding(20, 14, 0, 20).Opacity(clamp01(l.k*1.6) * l.opacity).Label("评论").TextColor(a.cmInk())
-	if slide > 0.5 && !l.still {
+	// Frosted glass is a native effect that reads what lies behind the pane
+	// in the frame. In the drawer's own cached bitmap there is nothing behind
+	// it, so it came out a flat solid tint while the drawer moved. Keep the
+	// frosted pane itself live, and cache only the comments under it.
+	frosted := a.settings.glassIn(sceneMenu) && a.settings.frosted(sceneMenu)
+	if slide > 0.5 && !l.still && !frosted {
 		drawer.Cache()
 	}
 	a.paneSurfaceAt(drawer, 26, false, l.w, sceneMenu)
@@ -78,41 +83,47 @@ func (a *app) drawComments(c *ui.Context, l commentDrawerLook) {
 		drawer.PassThrough()
 	}
 	drawer.Children(func() {
-		text, label := "", "评论"
-		if l.count > 0 {
-			text = " " + count(l.count)
-			label += text
+		content := ui.Column(c.Key("comment-drawer-content")).Grow(1).MinHeight(0)
+		if slide > 0.5 && !l.still && frosted {
+			content.Cache()
 		}
-		ui.Row(c.Key("comment-drawer-head")).Label(label).Gap(4).AlignItems(ui.Center).Padding(0, 6, 6, 0).Children(func() {
-			ui.Text(c, "评论").FontSize(18).FontWeight(800).TextColor(a.cmInk())
-			rollCount(c, l.roll, l.count, text, a.cmInk().Alpha(0.55))
-			ui.Spacer(c)
-			// The best, or the latest: once there are best ones to
-			// choose, the switch fades in.
-			if cs := l.cs; cs.choosable() {
-				at := 0
-				if cs.showsNewest() {
-					at = 1
+		content.Children(func() {
+			text, label := "", "评论"
+			if l.count > 0 {
+				text = " " + count(l.count)
+				label += text
+			}
+			ui.Row(c.Key("comment-drawer-head")).Label(label).Gap(4).AlignItems(ui.Center).Padding(0, 6, 6, 0).Children(func() {
+				ui.Text(c, "评论").FontSize(18).FontWeight(800).TextColor(a.cmInk())
+				rollCount(c, l.roll, l.count, text, a.cmInk().Alpha(0.55))
+				ui.Spacer(c)
+				// The best, or the latest: once there are best ones to
+				// choose, the switch fades in.
+				if cs := l.cs; cs.choosable() {
+					at := 0
+					if cs.showsNewest() {
+						at = 1
+					}
+					views := ui.Box(c.Key("comment-views")).Margin(0, 6, 0, 0)
+					a.enterAfterPaint(views, ui.Pose{Fade: 1}, motionFade)
+					views.Children(func() {
+						a.segmentedControl(c.Key("comment-view"), &at, commentViews, true, func(i int) { cs.showNewest(i == 1) })
+					})
 				}
-				views := ui.Box(c.Key("comment-views")).Margin(0, 6, 0, 0)
-				a.enterAfterPaint(views, ui.Pose{Fade: 1}, motionFade)
-				views.Children(func() {
-					a.segmentedControl(c.Key("comment-view"), &at, commentViews, true, func(i int) { cs.showNewest(i == 1) })
-				})
+				if iconButton(c.Key("close-comments"), iconX, 16, a.cmInk().Alpha(0.75), "收起评论").Clicked() {
+					l.close()
+				}
+			})
+			if l.about != "" {
+				// Whose they are: a song's, from its row. Another song's
+				// comes in where the last one's was.
+				about := ui.Text(c.Key(commentAbout{l.about}), l.about).FontSize(12.5).TextColor(a.cmInk().Alpha(0.55)).
+					SingleLine().Margin(-4, 6, 6, 0)
+				a.enterAfterPaint(about, ui.Pose{Fade: 1, Y: 4}, motionSwap)
 			}
-			if iconButton(c.Key("close-comments"), iconX, 16, a.cmInk().Alpha(0.75), "收起评论").Clicked() {
-				l.close()
-			}
-		})
-		if l.about != "" {
-			// Whose they are: a song's, from its row. Another song's
-			// comes in where the last one's was.
-			about := ui.Text(c.Key(commentAbout{l.about}), l.about).FontSize(12.5).TextColor(a.cmInk().Alpha(0.55)).
-				SingleLine().Margin(-4, 6, 6, 0)
-			a.enterAfterPaint(about, ui.Pose{Fade: 1, Y: 4}, motionSwap)
-		}
-		ui.Column(c.Key("comment-drawer-body")).Grow(1).MinHeight(0).ClipY().Children(func() {
-			a.commentsPane(c, l.cs)
+			ui.Column(c.Key("comment-drawer-body")).Grow(1).MinHeight(0).ClipY().Children(func() {
+				a.commentsPane(c, l.cs)
+			})
 		})
 	})
 }

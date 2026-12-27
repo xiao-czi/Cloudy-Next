@@ -166,52 +166,6 @@ func (a *app) deskStyleCards(k *settingsKit) {
 	})
 }
 
-// shortcutKeyboard is the picture at the head of 快捷键: a keyboard with the
-// keys the app listens for marked in the accent, as upstream draws it.
-func (a *app) shortcutKeyboard(k *settingsKit) {
-	c, ink, accent := k.c, k.ink, a.pal.accent
-	box := ui.Box(c.Key("shortcut-keyboard")).Margin(18, 18, 2, 18).Padding(14, 12, 14, 12).
-		Radius(18).Background(white.Alpha(0.05)).Border(0.5, ink.line)
-	box.Children(func() {
-		ui.Column(c.Key("keys")).Gap(4).Children(func() {
-			a.kbdRow(k, []string{"Esc", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"}, nil)
-			a.kbdRow(k, []string{"`", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Backspace"}, []float32{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2})
-			a.kbdRow(k, []string{"Tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "\\"}, []float32{1.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.5})
-			a.kbdRow(k, []string{"Caps", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'", "Enter"}, []float32{1.8, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.2})
-			a.kbdRow(k, []string{"Shift", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "Shift"}, []float32{2.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.5})
-			a.kbdRow(k, []string{"Ctrl", "Win", "Alt", "Space", "Alt", "Fn", "Ctrl"}, []float32{1.5, 1, 1, 6, 1, 1, 1.5})
-		})
-	})
-	_ = accent
-}
-
-func (a *app) kbdRow(k *settingsKit, keys []string, weights []float32) {
-	c, ink, accent := k.c, k.ink, a.pal.accent
-	ui.Row(c).Height(24).Gap(4).Children(func() {
-		for i, label := range keys {
-			w := float32(1)
-			if i < len(weights) {
-				w = weights[i]
-			}
-			hot := label == "Space" || label == "L" || label == "F11" || label == "Esc"
-			col := white.Alpha(0.055)
-			line := ink.line
-			fg := ink.muted
-			if hot {
-				col = accent.Alpha(0.85)
-				line = accent
-				fg = white
-			}
-			ui.Box(c.Key(i)).Grow(w).Basis(0).MinWidth(0).Height(24).Radius(5).
-				Background(col).Border(0.75, line).Children(func() {
-				ui.Column(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, label).FontSize(9.5).FontWeight(600).TextColor(fg).SingleLine()
-				})
-			})
-		}
-	})
-}
-
 // deskStyleCardsBlock keeps searching working: matches the style names.
 func (a *app) deskStyleCardsBlock(k *settingsKit) {
 	k.block("样式 桌面歌词样式 深色胶囊 浅色胶囊 跟随系统 白字描边 彩色描边 无背景", func() {

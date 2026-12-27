@@ -72,9 +72,9 @@ func (a *app) barMaterial(dark bool) ui.Material {
 		return a.floatGlass(dark)
 	}
 	if dark {
-		return glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.62)}
+		return softGlass{glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.62)}}
 	}
-	return glass.Glass{Tint: ui.RGBA(250, 250, 252, 0.58)}
+	return softGlass{glass.Glass{Tint: ui.RGBA(250, 250, 252, 0.58)}}
 }
 
 // floatGlass is the glass of the bars floating over the page: the player bar
@@ -307,13 +307,21 @@ func (g barGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 			alpha = 0.32
 		}
 		if g.surface {
-			alpha = 0.78 // Keep words behind a software-rendered dialog from competing with its text.
+			alpha = 0.82 // Keep words behind a software-rendered dialog from competing with its text.
 		}
 		tint := white.Alpha(alpha)
 		if g.dark {
 			tint = ui.RGBA(0, 0, 0, alpha)
 		}
-		if g.translucent && !g.surface {
+		if g.surface {
+			// On software rendering the glass plugin samples and blurs the
+			// whole pane on the CPU every frame, taking hundreds of
+			// milliseconds; a solid pane keeps dialogs and settings instant.
+			p.Fill(box, tint, radii[0])
+			p.Stroke(box, tint.Mix(white.Alpha(0.24), 0.65), radii[0], 1)
+			return
+		}
+		if g.translucent {
 			// The native backdrop can still show through on software rendering.
 			p.Fill(box, tint, radii[0])
 			p.Stroke(box, tint.Mix(white.Alpha(0.24), 0.65), radii[0], 1)

@@ -10,10 +10,9 @@ import (
 	"netease-music-mygo/internal/wordlyrics"
 )
 
-// With the fill off for songs NetEase times only by line, word-timed lyrics
-// found elsewhere are not taken either: those songs light whole lines, not
-// letter by letter (the user, 2026-12-15).
-func TestMoreWordsFollowTheNoWordsFill(t *testing.T) {
+// 无逐字歌词时仍填充 is forced off, but 其他来源逐字歌词 still looks for
+// word-timed lyrics while its own switch is on.
+func TestMoreWordsIndependentOfNoWordsFill(t *testing.T) {
 	old := findMoreWords
 	defer func() { findMoreWords = old; player.MoreWords = nil }()
 	asked := 0
@@ -24,18 +23,18 @@ func TestMoreWordsFollowTheNoWordsFill(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 
-	a.settings.FillNoWords = false
+	a.settings.MoreWords = false
 	a.useMoreWords()
 	if got := player.MoreWords(netease.Track{ID: 7, Name: "灰色と青"}); got != nil {
-		t.Fatalf("found %d lines of words with the fill off", len(got))
+		t.Fatalf("found %d lines of words with the switch off", len(got))
 	}
 	if asked != 0 {
-		t.Fatalf("asked elsewhere %d times with the fill off", asked)
+		t.Fatalf("asked elsewhere %d times with the switch off", asked)
 	}
 
-	a.settings.FillNoWords = true
+	a.settings.MoreWords = true
 	a.useMoreWords()
 	if got := player.MoreWords(netease.Track{ID: 7, Name: "灰色と青"}); len(got) != 1 {
-		t.Fatalf("found %d lines of words with the fill on", len(got))
+		t.Fatalf("found %d lines of words with the switch on", len(got))
 	}
 }

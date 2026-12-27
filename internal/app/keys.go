@@ -47,6 +47,7 @@ func (a *app) applyGlobalKeys() {
 	}
 	a.keys.held, a.keys.taken = nil, 0
 	a.keys.bound = map[string]string{}
+	a.keys.takenBy = map[string]bool{}
 	if isolatedProfile || !a.settings.GlobalKeys {
 		return
 	}
@@ -76,6 +77,7 @@ func (a *app) applyGlobalKeys() {
 		}
 		if taken {
 			a.keys.taken++
+			a.keys.takenBy[k.id] = true
 		}
 	}
 }
@@ -450,6 +452,7 @@ func (a *app) arrowRight() {
 		// Held a moment: it plays on fast rather than seeking again.
 		h.on = true
 		a.pl.SetHoldSpeed(arrowHoldSpeed)
+		a.showHoldSpeedToast()
 	}
 	h.last = now
 	if !h.on {
@@ -466,6 +469,19 @@ func (a *app) releaseSeekHold() {
 	}
 	a.seekHold.on = false
 	a.pl.SetHoldSpeed(0)
+}
+
+// showHoldSpeedToast shows the small bottom toast while → is held down for
+// fast playback. It stays until → is let go, then view closes it.
+func (a *app) showHoldSpeedToast() {
+	a.toast, a.toastAs = "2x 倍速播放中", "state:seek-hold"
+	a.toastFor = -1
+	a.toastHold = true
+	a.redraw()
+}
+
+func (a *app) holdSpeedToastActive() bool {
+	return a.seekHold.on || a.mv.holdOn
 }
 
 // holdSeekTick watches → while it is down: a tap seeks when let go before
@@ -494,6 +510,7 @@ func (a *app) holdSeekTick(c *ui.Context) {
 			if !h.on && seekNow().Sub(h.at) >= arrowHoldWait {
 				h.on = true
 				a.pl.SetHoldSpeed(arrowHoldSpeed)
+				a.showHoldSpeedToast()
 				a.redraw()
 			}
 			c.After(arrowHoldPoll)

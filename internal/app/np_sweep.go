@@ -186,14 +186,33 @@ func (a *app) npSweepGlow(c *ui.Context, l lyrics.Line, st linesStyle, plan *npS
 		// The light is painted into a blur layer; asking from inside keeps
 		// that layer a repaint part of its own, so it updates every frame
 		// with the sweep instead of waiting for the whole page to rebuild.
-		if a.pl != nil && a.pl.Playing() {
-			if d := a.framePace(); d > 0 {
-				p.After(d)
-			} else {
-				p.AnimationFrame()
-			}
+		if a.pl != nil && a.pl.Playing() && !a.sweepPaused() {
+			p.AnimationFrameRate(a.sweepRate())
 		}
 	})
+}
+
+// sweepPaused reports whether a dialog or the settings covers Now Playing:
+// nothing of the sweep shows then, and repainting it under glass only costs.
+func (a *app) sweepPaused() bool {
+	return a.settingsView.open || a.dialogsUp > 0
+}
+
+// The rates the sung line is repainted at while playing: 60 a second even on
+// a 144 or 240 Hz display, where every frame cost more; 30 while glass lies
+// over Now Playing (a dialog, menu, settings or comments drawer), which has
+// to blur what changes underneath every frame.
+const (
+	sweepFPS        = 60
+	sweepCoveredFPS = 30
+)
+
+// sweepRate is how often the sweep is painted while the song plays.
+func (a *app) sweepRate() float32 {
+	if a.settings.PowerSaver || a.npCommentsOut() || a.dialogsUp > 0 || a.menu.open || a.settingsView.open || a.volumeOpen {
+		return sweepCoveredFPS
+	}
+	return sweepFPS
 }
 
 // npSweepPaint paints the line sung dark, and lit again clipped to how far
@@ -207,26 +226,22 @@ func (a *app) npSweepPaint(c *ui.Context, l lyrics.Line, plan *npSweepPlan) {
 	ink := plan.ink
 	ui.Box(c.Key("sweep-paint")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().
 		Draw(func(p *ui.Painter, r ui.Rect) {
-		pos := a.lyricNow(p.Now())
-		for ri, cut := range npSweepCuts(plan, l, pos) {
-			y := r.Y + float32(ri)*h
-			if ink.dim.A > 0 {
-				p.TextLayout(plan.rows[ri], r.X, y, ink.dim)
+			pos := a.lyricNow(p.Now())
+			for ri, cut := range npSweepCuts(plan, l, pos) {
+				y := r.Y + float32(ri)*h
+				if ink.dim.A > 0 {
+					p.TextLayout(plan.rows[ri], r.X, y, ink.dim)
+				}
+				if cut > 0 {
+					p.Clip(ui.Rect{X: r.X, Y: y, W: cut, H: h}, 0, func() {
+						p.TextLayout(plan.rows[ri], r.X, y, ink.lit)
+					})
+				}
 			}
-			if cut > 0 {
-				p.Clip(ui.Rect{X: r.X, Y: y, W: cut, H: h}, 0, func() {
-					p.TextLayout(plan.rows[ri], r.X, y, ink.lit)
-				})
+			if a.pl != nil && a.pl.Playing() {
+				p.AnimationFrameRate(a.sweepRate())
 			}
-		}
-		if a.pl != nil && a.pl.Playing() {
-			if d := a.framePace(); d > 0 {
-				p.After(d)
-			} else {
-				p.AnimationFrame()
-			}
-		}
-	})
+		})
 }
 
 // npSweepPlace reserves the rows' box and adds the live light and paint.

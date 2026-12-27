@@ -24,6 +24,7 @@ type Cache struct {
 	dir     string // where the songs are, which the listener may move
 	limit   int64  // in bytes; 0 keeps nothing
 	fresh   map[string]int
+	skip    map[int64]bool // songs downloaded elsewhere, not to be cached
 	dirty   bool
 	waiting int
 	running bool
@@ -43,7 +44,7 @@ func setPruneHook(fn func()) {
 
 // NewCache returns a cache in dir of limit bytes.
 func NewCache(dir string, limit int64) *Cache {
-	c := &Cache{dir: dir, limit: limit, fresh: map[string]int{}}
+	c := &Cache{dir: dir, limit: limit, fresh: map[string]int{}, skip: map[int64]bool{}}
 	c.cond = sync.NewCond(&c.mu)
 	return c
 }
@@ -180,9 +181,9 @@ func (c *Cache) settled(path string) {
 // caller settles the file once it has opened it.
 func (c *Cache) keep(id int64, st *netease.Stream, part string, n int64) (string, bool) {
 	c.mu.Lock()
-	limit, dir := c.limit, c.dir
+	limit, dir, skipped := c.limit, c.dir, c.skip[id]
 	c.mu.Unlock()
-	if n > limit/4 {
+	if skipped || n > limit/4 {
 		return part, false
 	}
 	kept := *st
@@ -225,6 +226,42 @@ func (c *Cache) Clear() {
 	for _, f := range songsIn(c.Dir()) {
 		c.remove(f.path)
 	}
+}
+
+// DropSong drops every cached copy of song id (all qualities, with their
+// stream metadata) and keeps the cache from writing it again. The player
+// prefers the downloaded file once it exists, so a cached copy would only
+// take space twice.
+func (c *Cache) DropSong(id int64) {
+	if c == nil || id <= 0 {
+		return
+	}
+	c.mu.Lock()
+	c.skip[id] = true
+	dir := c.dir
+	c.mu.Unlock()
+	entries, _ := os.ReadDir(dir)
+	prefix := fmt.Sprintf("%d-", id)
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		ext := strings.TrimPrefix(filepath.Ext(name), ".")
+		if slices.Contains(netease.StreamTypes, ext) || ext == "json" {
+			c.remove(filepath.Join(dir, name))
+		}
+	}
+}
+
+// ResumeSong lets the cache keep song id again, after its download is gone.
+func (c *Cache) ResumeSong(id int64) {
+	if c == nil || id <= 0 {
+		return
+	}
+	c.mu.Lock()
+	delete(c.skip, id)
+	c.mu.Unlock()
 }
 
 type cachedSong struct {

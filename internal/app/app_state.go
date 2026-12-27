@@ -63,12 +63,13 @@ type sleepState struct {
 
 // shortcutState is the global keys and the menu keys.
 type shortcutState struct {
-	bound  map[string]string // the global key registered for each action
-	held   []string          // the global keys held, to let them go
-	taken  int               // how many global keys other apps hold
-	setup  shortcutEditor
-	paused bool             // the global keys and menu keys are let go, for a recording
-	items  []*mygo.MenuItem // the menu items with keys of their own
+	bound   map[string]string // the global key registered for each action
+	held    []string          // the global keys held, to let them go
+	taken   int               // how many global keys other apps hold
+	takenBy map[string]bool   // the actions whose every key another app holds
+	setup   shortcutEditor
+	paused  bool             // the global keys and menu keys are let go, for a recording
+	items   []*mygo.MenuItem // the menu items with keys of their own
 }
 
 // settingsView is the state of the settings panel, apart from the settings.
@@ -88,17 +89,16 @@ type settingsView struct {
 	query        string
 	searchBox    ui.Handle
 	searchScroll ui.ScrollState
-	dirty        bool                   // a slider moved, and the settings are not kept yet
-	accentDraft  accentPick             // the color well open, and the color it shows
-	fontPick     fontPicker             // the dialog of the system's fonts
-	thumbs       map[string]*sceneThumb // the backdrops' pictures on their cards
-	preview      npPreview              // Now Playing in small, at the head of its page
-	glassPv      npPreview              // the glass in small, over the two sliders that set it
-	pluginSel    string                 // the plugin chosen on the 插件 page
-	pluginErr    string                 // the last error of installing a plugin
-	pluginGH     bool                   // the inline GitHub install form is open
-	pluginGHRepo string                 // what is typed into it
-	pluginGHBusy bool                   // a release is being downloaded
+	dirty        bool       // a slider moved, and the settings are not kept yet
+	accentDraft  accentPick // the color well open, and the color it shows
+	fontPick     fontPicker // the dialog of the system's fonts
+	preview      npPreview  // Now Playing in small, at the head of its page
+	glassPv      npPreview  // the glass in small, over the two sliders that set it
+	pluginSel    string     // the plugin chosen on the 插件 page
+	pluginErr    string     // the last error of installing a plugin
+	pluginGH     bool       // the inline GitHub install form is open
+	pluginGHRepo string     // what is typed into it
+	pluginGHBusy bool       // a release is being downloaded
 	pluginGHBox  ui.Handle
 	// 音源切换：手动粘贴的登录 Cookie/Token、插件原生扫码/网页登录的状态。
 	sourceCookie, sourceToken, sourceUserID string

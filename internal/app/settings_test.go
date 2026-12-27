@@ -299,8 +299,11 @@ func TestFeedbackMailClosed(t *testing.T) {
 	if tt.HasText("用邮件发送") || tt.HasText("添加图片") {
 		t.Fatal("the mail, or its pictures, are offered while it is closed")
 	}
-	if !tt.HasText("发到 B 站私信") || !tt.HasText("去 Issue 反馈") {
-		t.Fatal("the ways to send feedback are not shown")
+	if tt.HasText("发到 B 站私信") {
+		t.Fatal("the Bilibili feedback button is still shown")
+	}
+	if !tt.HasText("去 Issue 反馈") {
+		t.Fatal("the GitHub issue feedback button is not shown")
 	}
 	a.sendFeedback()
 	if a.feedback.sending {

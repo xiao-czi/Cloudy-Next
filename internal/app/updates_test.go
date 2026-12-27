@@ -76,6 +76,9 @@ func TestCheckForUpdatesFromSettings(t *testing.T) {
 	a.profile = &netease.Profile{UserID: 1}
 	tt := ui.NewTester(a.settingsBody, 560, 3000)
 	tt.Frame()
+	if !tt.HasText("检查更新需要能连接至 GitHub") {
+		t.Error("the settings do not show that checking for updates needs GitHub")
+	}
 	if err := tt.Click("检查更新"); err != nil {
 		t.Fatal(err)
 	}

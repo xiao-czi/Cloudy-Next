@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-
-	"netease-music-mygo/internal/netease"
 )
 
 // The settings are sorted by where a setting shows, not by how it is
@@ -117,14 +115,6 @@ func switchKnob(r ui.Rect, in, pos, stretch float32) ui.Rect {
 // thumbHeight is how tall the cards' pictures are.
 const thumbHeight = 58
 
-// sceneThumb is the picture of a backdrop on its card: painted once for
-// a cover's color, by the scene's own shaders, into a small canvas.
-type sceneThumb struct {
-	canvas *ui.Canvas
-	tint   ui.Color
-	done   bool
-}
-
 // thumbTint is the color the cards' pictures are painted in: that of
 // the cover Now Playing last showed, or the accent before any.
 func (a *app) thumbTint() ui.Color {
@@ -135,50 +125,21 @@ func (a *app) thumbTint() ui.Color {
 }
 
 // sceneThumbnail is the picture of the backdrop of id on its card, the
-// still one for still.
+// still one for still. It is painted with vector gradients and shapes rather
+// than the scene's shader: compiling ten shaders for the cards stalled the
+// settings page for seconds on every first open.
 func (a *app) sceneThumbnail(c *ui.Context, id string, still bool) {
 	key := "scene-" + id
 	if still {
 		key = "still"
 	}
-	sv := &a.settingsView
-	if sv.thumbs == nil {
-		sv.thumbs = map[string]*sceneThumb{}
-	}
-	th := sv.thumbs[key]
-	if th == nil {
-		th = &sceneThumb{}
-		sv.thumbs[key] = th
-	}
 	tint := a.settings.tintOf(id, a.thumbTint())
+	_, own := sceneTints[id]
+	own = own && !a.settings.SceneCover[id]
 	box := ui.Box(c.Key(key)).Height(thumbHeight).Radius(8).Background(white.Alpha(0.06))
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		const w, h = 176, 96
-		if th.canvas == nil {
-			th.canvas = ui.NewCanvas(w, h)
-		}
-		if th.done && th.tint == tint {
-			return
-		}
-		th.canvas.Draw(p, func(cp *ui.Painter) {
-			b := ui.Rect{W: w, H: h}
-			if still {
-				drawBackdrop(cp, b, nil, tint)
-				return
-			}
-			// A moment of it with the music loud enough to show.
-			drawScene(cp, b, id, tint, 6.4, 0.4)
-			drawSceneOver(cp, b, id, tint, 6.4, 0.4, 1, nil, nil)
-		})
-		th.done, th.tint = true, tint
-		// The canvas shows from the next frame on.
-		p.AnimationFrame()
+		p.Clip(r, 8, func() { drawSceneCard(p, r, id, tint, still, own) })
 	})
-	if th.done {
-		box.Children(func() {
-			ui.Image(c, th.canvas.Bitmap()).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Radius(8)
-		})
-	}
 }
 
 // backdropCards choose Now Playing's backdrop: the still one, or a
@@ -378,18 +339,7 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 				a.changed()
 			})
 		})
-		k.sub("无逐字歌词时仍填充", "整首歌只有整行歌词、没有逐字歌词时，也按丝滑滚动一句一句点亮；关掉它，这些歌就和「关」一样整句一起亮，也不从别处补逐字歌词", a.lyricFill() != "off", func() {
-			k.toggle("fill-no-words", "无逐字歌词时仍填充", &s.FillNoWords, false, func() {
-				noWordsFillOn.Store(s.FillNoWords)
-				if a.pl != nil {
-					// The lyrics of what plays are taken again: with the fill
-					// off, word-timed ones found elsewhere give way to the
-					// song's own lines (the user, 2026-12-15).
-					a.pl.ReloadLyrics(func(netease.Track) bool { return true })
-				}
-			})
-		})
-		k.row("其他来源逐字歌词", "网易云只有逐行歌词时，从 AMLL 歌词库或酷狗找逐字歌词；「无逐字歌词时仍填充」关掉时不找", func() {
+		k.row("其他来源逐字歌词", "网易云只有逐行歌词时，从 AMLL 歌词库或酷狗找逐字歌词", func() {
 			k.toggle("more-words", "其他来源逐字歌词", &s.MoreWords, false, func() { moreWordsOn.Store(s.MoreWords) })
 		})
 		k.row("隐藏制作信息", "不显示作词、作曲、编曲、演唱等署名行，开头的制作名单和「制作信息」的标题一起收起", func() {
@@ -835,6 +785,22 @@ func previewDrops(drift float32) []float32 {
 	return out
 }
 
+// drawPreviewStill paints a cheap still in a scene's colors: the CPU fallback
+// for previews, where the real shader takes seconds a frame.
+func drawPreviewStill(p *ui.Painter, r ui.Rect, scene *backdropScene, tint ui.Color, fog bool) {
+	if !fog {
+		drawBackdrop(p, r, nil, tint)
+		return
+	}
+	top, foot := fogColors(tint)
+	if scene != nil && scene.colors != nil {
+		top, _, foot, _ = sceneColors(scene, tint)
+	}
+	p.FillGradient(r, ui.LinearGradient{Angle: 180, Oklab: true, Stops: []ui.GradientStop{
+		{Color: top, At: 0}, {Color: foot, At: 1},
+	}}, 0)
+}
+
 // nowPlayingPreview shows Now Playing in small: what the settings under
 // it change, as they change it.
 func (a *app) nowPlayingPreview(c *ui.Context) {
@@ -845,20 +811,16 @@ func (a *app) nowPlayingPreview(c *ui.Context) {
 	style := s.FogStyle
 	scene := backdropSceneOf(style)
 	tint := cover
-	if s.Fog {
+	fog := s.Fog && a.sceneReadyFirst(scene.id)
+	if fog {
 		tint = s.tintOf(scene.id, cover)
 	}
-	fog := s.Fog
 	backdrop := previewBackdrop{style: style, tint: tint, fog: fog, moving: fog && !still}
 	box := ui.Box(c.Key("np-preview")).Height(196).Radius(20).Margin(18, 0, 0, 0).Background(white.Alpha(0.06)).Label("播放页预览")
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		w, h := int(r.W), int(r.H)
 		if w < 2 || h < 2 {
 			return
-		}
-		if pv.canvas == nil || pv.w != w || pv.h != h {
-			pv.canvas, pv.w, pv.h = ui.NewCanvas(w, h), w, h
-			pv.at = time.Time{}
 		}
 		now := p.Now()
 		if pv.start.IsZero() {
@@ -868,11 +830,45 @@ func (a *app) nowPlayingPreview(c *ui.Context) {
 		if still {
 			drift = 6.4
 		}
+		gpu := p.Accelerated()
+		backdrop.moving = fog && !still && gpu
+		if !gpu {
+			// The shader on the CPU took seconds a frame and froze the page;
+			// draw the embedded still of the scene instead, at no cost. Use
+			// settings.Fog rather than fog, which waits for the warm-up, so
+			// switching scenes never looks like switching to 静态.
+			pv.canvas, pv.w, pv.h = nil, 0, 0
+			if pv.at.IsZero() || backdrop != pv.shown {
+				pv.at, pv.shown = now, backdrop
+			}
+			showTint := cover
+			if s.Fog {
+				showTint = s.tintOf(scene.id, cover)
+			}
+			_, own := sceneTints[scene.id]
+			own = own && !s.SceneCover[scene.id]
+			p.Clip(r, 20, func() { drawSceneStill(p, r, style, showTint, !s.Fog, own, 0) })
+			return
+		}
+		if pv.canvas == nil || pv.w != w || pv.h != h {
+			pv.canvas, pv.w, pv.h = ui.NewCanvas(w, h), w, h
+			pv.at = time.Time{}
+		}
 		if pv.at.IsZero() || backdrop != pv.shown || backdrop.moving && now.Sub(pv.at) >= backdropFrame-2*time.Millisecond {
 			pv.at, pv.shown = now, backdrop
 			pv.canvas.Draw(p, func(cp *ui.Painter) {
 				b := ui.Rect{W: float32(w), H: float32(h)}
 				if !fog {
+					if s.Fog {
+						// The chosen scene's shader is still warming: show
+						// its embedded still rather than the static backdrop,
+						// so switching scenes never looks like 静态.
+						st := s.tintOf(scene.id, cover)
+						_, own := sceneTints[scene.id]
+						own = own && !s.SceneCover[scene.id]
+						drawSceneStill(cp, b, style, st, false, own, 0)
+						return
+					}
 					drawBackdrop(cp, b, nil, tint)
 					return
 				}

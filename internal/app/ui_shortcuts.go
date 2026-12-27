@@ -12,11 +12,23 @@ type shortcutEditor struct {
 	capture   ui.Handle
 	err       string
 	scroll    ui.ScrollState
+	// layer is the modifier layer the keyboard shows, once picked.
+	layer    string
+	layerSet bool
 }
 
 func (a *app) openShortcutEditor() {
 	a.keys.setup.open = true
 	a.keys.setup.recording, a.keys.setup.err = "", ""
+	a.keys.setup.scroll = ui.ScrollState{}
+	a.redraw()
+}
+
+// openShortcutEditorFor opens the editor already recording act's combination,
+// as clicking its lit key on the keyboard does.
+func (a *app) openShortcutEditorFor(id string) {
+	a.keys.setup.open = true
+	a.keys.setup.recording, a.keys.setup.err = id, ""
 	a.keys.setup.scroll = ui.ScrollState{}
 	a.redraw()
 }

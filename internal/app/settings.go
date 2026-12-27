@@ -270,11 +270,6 @@ type settings struct {
 	// NpWholeLines lights the line sung in Now Playing whole, at once,
 	// rather than word by word as it is sung.
 	NpWholeLines bool `json:"npWholeLines,omitempty"`
-	// FillNoWords keeps the fill on for a song whose lyrics come whole
-	// lines at a time, with no word times: its letters light across the
-	// line as it is sung, rather than the line lighting at once as with
-	// 丝滑滚动 关 (the user, 2026-12-13).
-	FillNoWords bool `json:"fillNoWords"`
 	// ArrowHoldSpeed plays at twice the speed while → is held down in Now
 	// Playing, more than a moment, rather than seeking on; a tap still
 	// seeks (the user, 2026-12-13).
@@ -485,11 +480,11 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	// The glass as the listener kept it, and as the app starts out: liquid
-	// glass everywhere, as clear as it goes and bending nothing, with the
-	// colors of what plays behind the sidebar and the main pane, and the
-	// player bar a capsule floating over them (the user, 2026-12-07).
-	return settings{UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 1, GlassBend: 0, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true, LyricBlur: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true, LyricSlide: true, FillNoWords: true, ArrowHoldSpeed: true, VideoFPS: 30, VideoSize: "1080p", VideoHighlight: true, VideoScroll: true, VideoPill: true, VideoPillAlpha: 1, VideoTextAlpha: 1}
+	// The glass the app starts out with: frosted glass everywhere, as clear
+	// as it goes and bending nothing, with the colors of what plays behind
+	// the sidebar and the main pane, and the player bar a capsule floating
+	// over them (the user, 2026-12-26).
+	return settings{UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 1, GlassBend: 0, GlassPanels: true, BarFrost: true, MenuLiquid: new(false), DialogLiquid: new(false), AnalysisFrost: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true, LyricBlur: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true, LyricSlide: true, ArrowHoldSpeed: true, VideoFPS: 30, VideoSize: "1080p", VideoHighlight: true, VideoScroll: true, VideoPill: true, VideoPillAlpha: 1, VideoTextAlpha: 1}
 }
 
 func (s settings) playerGlass() bool {

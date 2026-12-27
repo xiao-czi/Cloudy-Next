@@ -765,6 +765,7 @@ func (a *app) mvArrowRight() {
 			m.pl.Play()
 		}
 		m.pl.SetSpeed(arrowHoldSpeed)
+		a.showHoldSpeedToast()
 	}
 	m.holdLast = now
 	if !m.holdOn {
@@ -802,6 +803,7 @@ func (a *app) mvHoldTick(c *ui.Context) {
 					m.pl.Play()
 				}
 				m.pl.SetSpeed(arrowHoldSpeed)
+				a.showHoldSpeedToast()
 				a.redraw()
 			}
 			c.After(arrowHoldPoll)

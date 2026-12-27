@@ -600,6 +600,7 @@ func (a *app) finishDownload(item download.Item, err error) {
 		}
 		a.dl.items = keep
 		a.noteDownloads()
+		a.dropSongCache(item.Track.ID)
 		sortDownloads(a.dl.items)
 		a.dl.loaded = true
 		if saveErr := a.saveDownloads(); saveErr != nil {

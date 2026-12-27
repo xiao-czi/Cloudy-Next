@@ -76,6 +76,7 @@ func (a *app) deleteDownload() {
 	}
 	a.dl.items = keep
 	a.noteDownloads()
+	a.allowSongCache(d.track.ID)
 	if err := a.saveDownloads(); err != nil {
 		a.toast = "已删除文件，但下载记录没有保存"
 	} else {
@@ -102,6 +103,7 @@ func (a *app) deleteDownloadItems(items []download.Item) {
 			continue
 		}
 		a.dropEmptyDownloadDirs(it.Path)
+		a.allowSongCache(it.Track.ID)
 		removed[downloadPathKey(it.Path)] = true
 	}
 	keep := a.dl.items[:0]

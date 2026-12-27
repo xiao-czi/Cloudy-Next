@@ -204,6 +204,30 @@ func (a *app) clearCache() {
 	}
 }
 
+// dropSongCache removes a song's cached copies once its download finishes:
+// from then on the downloaded file plays instead.
+func (a *app) dropSongCache(id int64) {
+	if id <= 0 {
+		return
+	}
+	cache := a.pl.Cache
+	if cache == nil {
+		return
+	}
+	go func() {
+		cache.DropSong(id)
+		a.measureCache()
+	}()
+}
+
+// allowSongCache lets the cache keep a song again after its download file is
+// deleted.
+func (a *app) allowSongCache(id int64) {
+	if cache := a.pl.Cache; cache != nil {
+		cache.ResumeSong(id)
+	}
+}
+
 // cacheUsage says how much the cache takes, once measured.
 func (a *app) cacheUsage() string { return usage(a.cacheUsed) }
 

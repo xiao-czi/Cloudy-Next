@@ -75,6 +75,7 @@ func (a *app) openSettings() {
 	a.dl.pathDraft = a.downloadFolder()
 	a.settingsView.query = ""
 	a.settingsView.open = true
+	a.warmScenes()
 	a.showMain()
 	a.redraw()
 }
@@ -283,6 +284,7 @@ type settingRow struct {
 	label, desc string
 	tip         string // said in full as the pointer is over the ⓘ
 	warn        bool   // its desc is a word of caution
+	note        bool   // its desc is a note, shown under its label whatever the kit
 	badge       string // a word on a capsule beside its label, as 未开放
 	sub         bool   // it belongs to the row above it
 	keep        bool   // its desc says how things stand: shown whatever the kit
@@ -451,15 +453,15 @@ func (k *settingsKit) rowOf(r settingRow, control func()) {
 
 // plainRow is a row as the settings have them: its name, and its
 // control at the end of the line; under its name what it has to say
-// only if that is a caution or how things stand, or while searching,
-// where it may be what was found.
+// only if that is a caution, a note or how things stand, or while
+// searching, where it may be what was found.
 func (k *settingsKit) plainRow(r settingRow, first bool, control func()) {
 	c, ink := k.c, k.ink
 	line := ink.line.Alpha(0.75)
-	// Under its name only a caution, or anything while searching, where it
-	// may be what was found. How things stand is its value, at its end
-	// (keep); what it is, said as the pointer rests on its name.
-	said := r.desc != "" && (r.warn || k.searching)
+	// Under its name only a caution, a note, or anything while searching,
+	// where it may be what was found. How things stand is its value, at its
+	// end (keep); what it is, said as the pointer rests on its name.
+	said := r.desc != "" && (r.warn || r.note || k.searching)
 	state := r.keep && r.desc != "" && !said
 	row := k.rowOpening(r.opens)
 	row.Padding(4, 12, 4, 16).Gap(16).AlignItems(ui.Center).MinHeight(48).
@@ -731,7 +733,7 @@ func (a *app) settingsBody(c *ui.Context) {
 			page.Transition(ui.ElementTransition{Animation: &settingsLeave, Exit: &ui.Motion{}})
 		}
 		// Not as the settings open: they come in whole.
-		swap := a.motion != motionOff && !a.dialogScaling
+		swap := a.motion != motionOff && !a.dialogScaling && !a.softRender
 		if swap {
 			// The scroll only fades, its clip where it is: moved, a clip
 			// is drawn on the CPU, and the whole page with it.
@@ -1494,7 +1496,7 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 			// The channel and the download source are not offered: one is
 			// stable, the other checks GitHub and falls back to its mirrors on
 			// its own (the user, 2026-12-06).
-			k.row("当前版本 "+mygo.App.Version(), "新版本来自 GitHub 的 xiao-czi/Cloudy-Next", func() {
+			k.rowOf(settingRow{label: "当前版本 " + mygo.App.Version(), desc: "检查更新需要能连接至 GitHub", note: true}, func() {
 				if k.button("check-updates", "检查更新", nil, false, false).Clicked() {
 					a.checkForUpdates()
 				}
@@ -1502,7 +1504,7 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 		})
 	}
 	k.group("反馈", func() {
-		k.block("反馈 建议 问题 bug 私信 邮件", func() { a.feedbackCard(k.c, k.ink) })
+		k.block("反馈 建议 问题 bug", func() { a.feedbackCard(k.c, k.ink) })
 		k.row("诊断日志", "netease.log 记录与网易云之间的请求和登录过程，不含 Cookie 原文；crash.log 记录闪退时的错误。遇到登录失效或闪退时，把这两个文件发给作者", func() {
 			if k.button("diag-log", "在文件夹中显示", iconFolder, false, false).Clicked() {
 				if path := netease.DiagLogPath(); path != "" {

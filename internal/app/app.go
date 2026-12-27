@@ -152,6 +152,7 @@ type app struct {
 	toastFor       time.Duration          // how long it shows, a switch's saying a short while
 	toastAction    string                 // what the toast offers, as a link beside it (打开文件夹)
 	toastDo        func()                 // what the link does
+	toastHold      bool                   // whether the seek-hold toast is showing until → is let go
 	picked         pickedUp               // the song a login picked up, waiting to play
 
 	// The episodes the listener likes, and doesn't, as far as NetEase has
@@ -303,6 +304,7 @@ type app struct {
 	reveal                *themeReveal // light turning dark or back, revealed from the control (theme_reveal.go)
 	dialogScaling         bool         // the dialog being built grows in (scalingBody)
 	dialogsUp             int          // how many dialogs this frame built so far
+	softRender            bool         // the window painted on the CPU at the last frame
 	dialogFlying          bool         // the dialog being built flies out of what opened it, dialogFlyK of the way
 	dialogFlyK            float32
 	// dialogGrowing is the dialog being built growing its glass out of what
@@ -358,6 +360,7 @@ type app struct {
 	heldURL              string             // and the cover the card gave it
 	playSpot             ui.Rect            // where the play button last built is
 	backdropCache        backdropCache      // the backdrop of Now Playing, as last painted
+	scenes               sceneWarm          // scene shaders warmed off the main thread
 	pageGlass            pageGlass          // the cover the cover backgrounds show, as it changes
 	windowMaterial       mygo.Vibrancy
 	npArt                *artwork     // the cover whose colors Now Playing shows

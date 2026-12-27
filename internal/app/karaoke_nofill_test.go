@@ -6,28 +6,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 无逐字歌词时仍填充: with 丝滑滚动 on in any form, a song whose lyrics come
-// whole lines at a time fills as any other line does, unless the listener
-// turns that off, and then it lights whole, as with 丝滑滚动 关 (the user,
-// 2026-12-13).
-func TestNoWordsFillSwitch(t *testing.T) {
-	cases := []struct {
-		name                    string
-		karaoke, whole, noWords bool
-		want                    bool
-	}{
-		{"sweep on", true, false, true, true},
-		{"sweep off", true, false, false, false},
-		{"glyph on", true, false, true, true},
-		{"words on", false, false, true, true},
-		{"words off", false, false, false, false},
-		{"fill off", false, true, true, false},
-	}
-	for _, c := range cases {
-		a := &app{settings: settings{LyricKaraoke: c.karaoke, NpWholeLines: c.whole, FillNoWords: c.noWords}, glowColor: white}
-		a.pal.accent = ui.Hex("#e8423f")
-		if got := a.noWordsFill(); got != c.want {
-			t.Errorf("%s: noWordsFill = %v, want %v", c.name, got, c.want)
+// 无逐字歌词时仍填充 is forced off and gone from the settings (the user,
+// 2026-12-26): a line with no word times lights whole, whatever the fill.
+func TestNoWordsFillForcedOff(t *testing.T) {
+	for _, karaoke := range []bool{true, false} {
+		for _, whole := range []bool{true, false} {
+			a := &app{settings: settings{LyricKaraoke: karaoke, NpWholeLines: whole}, glowColor: white}
+			a.pal.accent = ui.Hex("#e8423f")
+			if a.noWordsFill() {
+				t.Errorf("karaoke=%v whole=%v: noWordsFill is on", karaoke, whole)
+			}
 		}
 	}
 }

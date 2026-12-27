@@ -101,6 +101,7 @@ func (a *app) glassPreview(c *ui.Context) {
 		if still {
 			drift = 4
 		}
+		shown.moving = shown.moving && p.Accelerated()
 		if pv.at.IsZero() || shown != pv.shown || shown.moving && now.Sub(pv.at) >= backdropFrame-2*time.Millisecond {
 			pv.at, pv.shown = now, shown
 			pv.canvas.Draw(p, func(cp *ui.Painter) {

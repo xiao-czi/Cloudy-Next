@@ -32,7 +32,6 @@ func TestNoWordsFillFrames(t *testing.T) {
 		a := newTestApp()
 		a.settings = defaultSettings()
 		a.settings.LyricKaraoke, a.settings.NpWholeLines = lk.karaoke, lk.whole
-		a.settings.FillNoWords = lk.words
 		a.pl.Cue([]netease.Track{{ID: 7, Name: "灰色と青", Artists: []netease.Artist{{Name: "米津玄師"}}, Duration: 200000}})
 		lines := lyrics.Build("[00:00.00]今はなんだかひどく虚しい\n[00:10.00]変わらない何かがありますように\n[00:20.00]窓の外を眺める\n", "", "")
 		a.pl.SetLyrics(lines)
@@ -41,7 +40,6 @@ func TestNoWordsFillFrames(t *testing.T) {
 		tt := ui.NewTester(a.view, 1440, 900)
 		tt.Frame()
 		a.settings.LyricKaraoke, a.settings.NpWholeLines = lk.karaoke, lk.whole
-		a.settings.FillNoWords = lk.words
 		tt.Advance(time.Second)
 		tt.Frame()
 		saveFixFrame(t, tt, "fill-"+lk.name+".png")

@@ -76,11 +76,18 @@ func TestArrowHoldSpeed(t *testing.T) {
 	if a.pl.HoldSpeed != arrowHoldSpeed {
 		t.Fatalf("held past the wait: HoldSpeed is %v, want %v", a.pl.HoldSpeed, arrowHoldSpeed)
 	}
-	// Let go: back to the speed it would play at.
+	if !tt.HasText("2x 倍速播放中") {
+		t.Fatalf("holding → did not show the speed toast: %q", tt.Texts())
+	}
+	// Let go: back to the speed it would play at, and the toast goes.
 	setDown(false)
 	tick(arrowHoldPoll)
 	if a.pl.HoldSpeed != 0 {
 		t.Fatalf("let go: HoldSpeed is %v, want 0", a.pl.HoldSpeed)
+	}
+	tick(arrowHoldPoll)
+	if tt.HasText("2x 倍速播放中") {
+		t.Fatalf("letting go did not close the speed toast: %q", tt.Texts())
 	}
 	tick(arrowHoldPoll)
 	if got := at() - start; got != 0 {

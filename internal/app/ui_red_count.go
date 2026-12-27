@@ -89,6 +89,9 @@ func (a *app) countedHeart(c *ui.Context, tr *netease.Track, size float32, color
 		shade = red
 	}
 	wrap := ui.Box(c).Width(countSlot(size, showCount)).Height(size + 16).AlignItems(ui.Start)
+	if s.known {
+		wrap.Tooltip(fmt.Sprintf("%d 人喜欢", s.value.Count))
+	}
 	wrap.Children(func() {
 		// Counted, the count sits in a notch of the heart's upper right,
 		// as NetEase's apps have it.
@@ -102,11 +105,12 @@ func (a *app) countedHeart(c *ui.Context, tr *netease.Track, size float32, color
 			heart.Tooltip(fmt.Sprintf("%d 人喜欢", s.value.Count))
 		}
 		if notched {
-			label := s.value.Description
+			label := redBadge(s.value.Count, s.value.Description)
 			if label == "" {
 				label = count(s.value.Count)
 			}
-			notchCount(c.Key("red-count"), label, size, shade).Label(fmt.Sprintf("%d 人喜欢", s.value.Count))
+			tip := fmt.Sprintf("%d 人喜欢", s.value.Count)
+			notchCount(c.Key("red-count"), label, size, shade).Label(tip).Tooltip(tip)
 		}
 	})
 	return wrap

@@ -28,18 +28,28 @@ func (a *app) inkOn(onDark bool) paneInk {
 	return paneInk{ink, ink.Alpha(0.62), ink.Alpha(0.42), ink.Alpha(0.07), ink.Alpha(0.12), ink.Alpha(0.1)}
 }
 
+// paneShadow gives a pane its drop shadow, except on software rendering,
+// where a blur that large over the whole pane costs hundreds of milliseconds
+// a frame.
+func (a *app) paneShadow(e ui.Element) ui.Element {
+	if a.softRender {
+		return e
+	}
+	return e.Shadow(0, 18, 44, -12, ui.RGBA(0, 0, 0, 0.45))
+}
+
 // pane gives e the look of a pane, rounded by radius: a menu's, a
 // popover's or a toast's (sceneMenu). Glass lightens what shows through in
 // a light theme: a dark pane there takes more of its tint.
 func (a *app) pane(e ui.Element, radius float32, onDark bool) ui.Element {
-	e.Shadow(0, 18, 44, -12, ui.RGBA(0, 0, 0, 0.45))
+	a.paneShadow(e)
 	return a.paneSurfaceAt(e, radius, onDark, 0, sceneMenu)
 }
 
 // dialogPane is pane for a dialog or the settings (sceneDialog), which may
 // be glazed apart from the menus.
 func (a *app) dialogPane(e ui.Element, radius float32, onDark bool) ui.Element {
-	e.Shadow(0, 18, 44, -12, ui.RGBA(0, 0, 0, 0.45))
+	a.paneShadow(e)
 	return a.paneSurfaceAt(e, radius, onDark, 0, sceneDialog)
 }
 
@@ -47,7 +57,7 @@ func (a *app) dialogPane(e ui.Element, radius float32, onDark bool) ui.Element {
 // there is basis: its glass is the one of that size all the way, rather
 // than changing, blurring more and more, with each size on the way.
 func (a *app) paneGrowing(e ui.Element, radius float32, onDark bool, basis float32) ui.Element {
-	e.Shadow(0, 18, 44, -12, ui.RGBA(0, 0, 0, 0.45))
+	a.paneShadow(e)
 	return a.paneSurfaceAt(e, radius, onDark, basis, sceneMenu)
 }
 
@@ -71,16 +81,39 @@ func (a *app) paneSurfaceAt(e ui.Element, radius float32, onDark bool, basis flo
 	return a.frostPane(e, onDark, basis)
 }
 
+// softGlass is glass.Glass that falls back to a solid tinted pane when the
+// frame is drawn on the CPU: the glass plugin samples and blurs the whole
+// pane there, which took hundreds of milliseconds a frame and made opening
+// settings over Now Playing freeze.
+type softGlass struct{ glass.Glass }
+
+func (g softGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	if p.Accelerated() {
+		g.Glass.PaintMaterial(p, box, radii)
+		return
+	}
+	tint := g.Tint
+	if tint.A < 209 { // 0.82, enough for text to read over anything
+		tint.A = 209
+	}
+	p.Fill(box, tint, radii[0])
+	line := white.Alpha(0.14)
+	if tint.R > 128 && tint.G > 128 && tint.B > 128 {
+		line = ui.RGBA(0, 0, 0, 0.1)
+	}
+	p.Stroke(box, line, radii[0], 1)
+}
+
 // frostPane glazes e in frosted glass, the glass plugin's, tinted for the
 // words on it to read over anything.
 func (a *app) frostPane(e ui.Element, onDark bool, basis float32) ui.Element {
 	switch {
 	case a.pal.dark:
-		return e.Material(glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.62), Basis: basis}).Border(0.5, white.Alpha(0.14))
+		return e.Material(softGlass{glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.62), Basis: basis}}).Border(0.5, white.Alpha(0.14))
 	case onDark:
-		return e.Material(glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.86), Basis: basis}).Border(0.5, white.Alpha(0.14))
+		return e.Material(softGlass{glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.86), Basis: basis}}).Border(0.5, white.Alpha(0.14))
 	}
-	return e.Material(glass.Glass{Tint: ui.RGBA(250, 250, 252, 0.58), Basis: basis}).Border(0.5, ui.RGBA(0, 0, 0, 0.1))
+	return e.Material(softGlass{glass.Glass{Tint: ui.RGBA(250, 250, 252, 0.58), Basis: basis}}).Border(0.5, ui.RGBA(0, 0, 0, 0.1))
 }
 
 // A menuAction is a row of a menu: what it does, or more rows it opens.
@@ -414,7 +447,7 @@ func (a *app) menuOverlay(c *ui.Context) {
 			// It opens next at its first page (openMenu).
 			m.open, m.closedAt = false, time.Now()
 		}
-		
+
 	})
 }
 
@@ -811,4 +844,3 @@ func selectOpensUp(c *ui.Context, trigger ui.Rect, h int) bool {
 	below, above := over(trigger.Y+trigger.H), over(trigger.Y-float32(h))
 	return below > 0 && above < below
 }
-
