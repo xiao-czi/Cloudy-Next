@@ -297,6 +297,37 @@ func TestPageChangeDropsShownTracks(t *testing.T) {
 	}
 }
 
+// A hidden, minimized or covered window asks for a deep release even in
+// the startup grace and below the normal working-set floor, and clearing
+// the deep state puts the normal floor back in charge.
+func TestDeepHiddenRelease(t *testing.T) {
+	oldLow := releaseLow
+	releaseLow = 60 << 20
+	defer func() { releaseLow = oldLow }()
+	a := newTestApp()
+	a.startedAt = time.Now()
+	a.deepHidden.Store(true)
+	a.releaseAfter(time.Hour, 1<<62)
+	if a.mem.worth != 0 {
+		t.Fatalf("deep hidden kept worth %d", a.mem.worth)
+	}
+	a.releaseDue()
+	if a.mem.count != 1 {
+		t.Fatalf("deep hidden release did not run during startup grace: count %d", a.mem.count)
+	}
+	a.clearDeepHidden()
+	if a.deepHidden.Load() || a.occluded.Load() {
+		t.Fatal("clearDeepHidden left the deep state set")
+	}
+	// Without deep hidden, startup grace still holds releases.
+	a.mem.pending, a.mem.count = false, 0
+	a.releaseAfter(0, 0)
+	a.releaseDue()
+	if a.mem.count != 0 {
+		t.Fatal("normal startup release ran during startup grace")
+	}
+}
+
 // visit shows r as show does, without loading what it shows.
 func visit(a *app, r route) {
 	a.route = r

@@ -79,6 +79,15 @@ type app struct {
 	trayBackdrop    *ui.Bitmap
 	trayPopupDone   chan struct{}
 	trayPopupClosed time.Time
+	trayVolumeAt    time.Time // when the tray menu's volume was last moved
+
+	// mainHwnd is the main window's native handle (Windows only), checked by
+	// watchQuiet to see whether another maximized window covers it. occluded
+	// and deepHidden keep the app in the low-memory state of a hidden window
+	// while it is covered (mem_release.go).
+	mainHwnd   atomic.Uintptr
+	occluded   atomic.Bool
+	deepHidden atomic.Bool
 
 	// thumbsAt is what the taskbar thumbnail shows (thumbbar.go),
 	// thumbDark whether the taskbar is dark, and altTab whether Alt+Tab is
@@ -645,6 +654,7 @@ func Run() error {
 			// Started at login, as the listener asked: to the tray.
 			Hidden: startHidden,
 		})
+		a.mainHwnd.Store(a.win.NativeHandle())
 		a.setMenu()
 		if isolatedProfile {
 			// Signed out, whoever is signed in to the listener's Cloudy.
@@ -665,6 +675,7 @@ func Run() error {
 		// does.
 		a.syncDock()
 		a.win.OnShow(func() {
+			a.clearDeepHidden()
 			a.art.setHidden(false)
 			a.syncDock()
 		})
@@ -675,6 +686,7 @@ func Run() error {
 		})
 		// Shown or switched to the morning after, it shows the new day's.
 		a.win.OnFocus(func() {
+			a.clearDeepHidden()
 			a.freshenPersonal()
 			a.syncListening(false)
 			a.recheckQueue(false)
@@ -689,6 +701,7 @@ func Run() error {
 			a.releaseHidden(false)
 		})
 		a.win.OnRestore(func() {
+			a.clearDeepHidden()
 			a.art.setHidden(false)
 			a.privateWindowRestored(time.Now())
 		})

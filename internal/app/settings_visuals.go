@@ -9,106 +9,166 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// lookPage is what the window in 外观's picture shows: some playlists.
+var lookPage = []struct{ name, from, to string }{
+	{"晨间通勤", "#d98e73", "#7b4a69"}, {"雨天书店", "#6c93b8", "#2f4a72"},
+	{"深夜电台", "#7b6ac2", "#2e2759"}, {"周末厨房", "#d9b466", "#8a5a34"},
+}
+
 // lookPicture is 外观's picture: the whole window in small, as the theme,
-// accent, glass and bar settings under it have it.
+// accent, material and bar settings under it have it. It follows the material
+// choices live: 纯色 keeps the neutral window and solid bar; 封面色 tints the
+// main pane and sidebar with the cover and gives the bar its frosted or
+// liquid glass; the custom switches and the global glass follow too.
 func (a *app) lookPicture(k *settingsKit) {
 	s := &a.settings
 	c, dark := k.c, a.pal.dark
 	accent, tint := a.pal.accent, a.thumbTint()
-	base, side := ui.RGB(251, 250, 252), ui.RGB(240, 239, 243)
+	base, sideFlat := ui.RGB(251, 250, 252), ui.RGB(240, 239, 243)
 	if dark {
-		base, side = ui.RGB(23, 22, 26), ui.RGB(32, 31, 36)
+		base, sideFlat = ui.RGB(23, 22, 26), ui.RGB(32, 31, 36)
+	}
+	mainBg, sideBg := base, sideFlat
+	if s.mainGlass() {
+		mainBg = base.Mix(tint, 0.28)
+	}
+	if s.sidebarGlass() {
+		sideBg = sideFlat.Mix(tint, 0.36)
 	}
 	if s.GlobalGlass {
-		base = base.Mix(tint, 0.22)
-		side = side.Mix(tint, 0.16)
+		mainBg = base.Mix(tint, 0.34)
+		sideBg = sideFlat.Mix(tint, 0.24)
 	}
-	ui.Box(c.Key("look-picture")).Margin(10, 18, 4, 18).Height(252).Radius(22).Draw(func(p *ui.Painter, r ui.Rect) {
+	inkCol := ui.RGB(29, 29, 31)
+	lightInk := ui.RGB(245, 245, 247)
+	if dark {
+		inkCol = lightInk
+	}
+	muted := inkCol.Alpha(0.56)
+	glass := s.playerGlass()
+
+	box := ui.Box(c.Key("look-picture")).Margin(10, 18, 4, 18).Height(306).Radius(22).Label("窗口示意图")
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Clip(r, 22, func() {
 			if dark {
 				p.FillGradient(r, ui.LinearGradient{Angle: 150, From: ui.RGB(58, 57, 66), To: ui.RGB(38, 37, 43)}, 0)
 			} else {
 				p.FillGradient(r, ui.LinearGradient{Angle: 150, From: ui.RGB(214, 211, 222), To: ui.RGB(233, 231, 238)}, 0)
 			}
-			win := ui.Rect{X: r.X + 26, Y: r.Y + 22, W: r.W - 52, H: r.H - 44}
-			p.Fill(win, base, 14)
-			sb := ui.Rect{X: win.X, Y: win.Y, W: 128, H: win.H}
-			p.Fill(sb, side, 14)
-			// The five navigation rows; the first one is current.
-			for i := 0; i < 5; i++ {
-				y := win.Y + 16 + float32(i)*25
-				row := ui.Rect{X: win.X + 8, Y: y, W: 106, H: 20}
-				if i == 0 {
-					p.Fill(row, accent.Alpha(0.17), 7)
-					p.Fill(ui.Rect{X: row.X + 7, Y: y + 6, W: 8, H: 8}, accent, 3)
-				} else {
-					p.Fill(ui.Rect{X: row.X + 7, Y: y + 6, W: 8, H: 8}, a.inkOn(false).muted.Alpha(0.55), 3)
-				}
-				w := float32(62)
-				if i == 3 {
-					w = 46
-				}
-				fg := a.inkOn(false).muted.Alpha(0.55)
-				if i == 0 {
-					fg = accent
-				}
-				p.Fill(ui.Rect{X: row.X + 21, Y: y + 7, W: w, H: 6}, fg, 3)
+			if s.GlobalGlass {
+				// The cover's colors, clear, as global glass has to show.
+				p.Fill(ui.Rect{X: r.X + r.W*0.06, Y: r.Y + r.H*0.02, W: r.W * 0.6, H: r.H * 0.8}, tint.Mix(white, 0.25).Alpha(0.34), 999)
+				p.Fill(ui.Rect{X: r.X + r.W*0.63, Y: r.Y + r.H*0.04, W: r.W * 0.4, H: r.H * 0.72}, tint.Mix(ui.RGB(106, 79, 176), 0.5).Alpha(0.32), 999)
 			}
-			// Main area: a heading and four cover tiles.
-			mx := win.X + 150
-			fg := ui.RGB(245, 245, 247)
-			if !dark {
-				fg = ui.RGB(29, 29, 31)
-			}
-			p.Fill(ui.Rect{X: mx, Y: win.Y + 18, W: 96, H: 10}, fg.Alpha(0.85), 4)
-			tiles := []ui.Color{tint, ui.RGB(108, 147, 184), ui.RGB(123, 106, 194), ui.RGB(217, 180, 102)}
-			for i, col := range tiles {
-				x := mx + float32(i)*82
-				if x+72 > win.X+win.W-12 {
-					break
-				}
-				p.Fill(ui.Rect{X: x, Y: win.Y + 40, W: 70, H: 66}, col, 8)
-			}
-			// The bar, docked or floating, with its disc and progress.
-			var bar ui.Rect
-			bg := ui.RGB(43, 42, 48)
-			if !dark {
-				bg = ui.RGB(255, 255, 255)
-			}
-			if s.BarDocked {
-				bar = ui.Rect{X: win.X + 128, Y: win.Y + win.H - 44, W: win.W - 128, H: 44}
-				p.Fill(bar, bg, 0)
-			} else {
-				bar = ui.Rect{X: win.X + 142, Y: win.Y + win.H - 56, W: win.W - 154, H: 44}
-				p.Fill(bar, bg.Alpha(0.9), 999)
-			}
-			disc := ui.Rect{X: bar.X + 14, Y: bar.Y + 7, W: 30, H: 30}
-			if a.spins() {
-				p.Fill(disc, accent, 999)
-				p.Fill(ui.Rect{X: disc.X + 11, Y: disc.Y + 11, W: 8, H: 8}, bg, 999)
-			} else {
-				p.Fill(disc, accent.Mix(fg, 0.35), 999)
-			}
-			barFg := fg
-			if !dark {
-				barFg = ui.RGB(29, 29, 31)
-			}
-			tx := bar.X + 54
-			if s.BarDocked {
-				tx = bar.X + 14
-			}
-			p.Fill(ui.Rect{X: tx, Y: bar.Y + 12, W: 96, H: 7}, barFg.Alpha(0.85), 3)
-			p.Fill(ui.Rect{X: tx, Y: bar.Y + 26, W: 140, H: 4}, barFg.Alpha(0.18), 2)
-			p.Fill(ui.Rect{X: tx, Y: bar.Y + 26, W: 58, H: 4}, accent, 2)
-			p.Fill(ui.Rect{X: bar.X + bar.W - 32, Y: bar.Y + 13, W: 18, H: 18}, accent, 9)
 		})
 	})
-	_ = k
+	box.Children(func() {
+		win := ui.Box(c.Key("look-window")).Absolute().Left(36).Right(36).Top(22).Bottom(22).Radius(14).TextColor(inkCol)
+		win.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(r, mainBg, 14)
+			if s.mainGlass() {
+				// A soft light where the cover's tint catches the top.
+				p.FillGradient(r, ui.LinearGradient{Angle: 150, From: tint.Mix(mainBg, 0.2).Alpha(0.5), To: mainBg.Alpha(0)}, 14)
+			}
+			if s.GlobalGlass {
+				p.Fill(ui.Rect{X: r.X + 170, Y: r.Y - 40, W: r.W * 0.5, H: r.H * 0.9}, tint.Mix(ui.RGB(106, 79, 176), 0.55).Alpha(0.28), 999)
+			}
+			p.Stroke(r, inkCol.Alpha(0.08), 14, 1)
+		})
+		win.Children(func() {
+			side := ui.Column(c.Key("look-side")).Absolute().Left(0).Top(0).Bottom(0).Width(132).
+				Padding(14, 8, 14, 8).Gap(2).Radius(14, 0, 0, 14).Background(sideBg).Draw(func(p *ui.Painter, r ui.Rect) {
+				if s.sidebarGlass() {
+					p.FillGradient(r, ui.LinearGradient{Angle: 170, From: tint.Alpha(0.22), To: ui.RGBA(0, 0, 0, 0)}, 14)
+				}
+			})
+			side.Children(func() {
+				for i, name := range []string{"为你推荐", "私人 FM", "排行榜", "播客", "最近播放"} {
+					row := ui.Row(c.Key("look-nav-"+strconv.Itoa(i))).Padding(5, 8, 5, 8).Gap(7).Radius(8).AlignItems(ui.Center)
+					fg, dot, weight := inkCol, muted, 400
+					if i == 0 {
+						fg, dot, weight = accent, accent, 600
+						row.Background(accent.Alpha(0.16))
+					}
+					row.Children(func() {
+						ui.Box(c).Size(8, 8).Radius(3).Shrink(0).Background(dot)
+						ui.Text(c, name).FontSize(12).FontWeight(weight).TextColor(fg).SingleLine().Shrink(1).MinWidth(0)
+					})
+				}
+			})
+			main := ui.Column(c.Key("look-main")).Absolute().Left(150).Right(16).Top(14).Gap(8)
+			main.Children(func() {
+				ui.Text(c, "为你推荐").FontSize(18).FontWeight(700).TextColor(inkCol).SingleLine()
+				ui.Row(c.Key("look-cards")).Gap(10).Children(func() {
+					for i, l := range lookPage {
+						i, l := i, l
+						col := ui.Column(c.Key("look-card-" + strconv.Itoa(i))).Grow(1).Basis(0).MinWidth(0).Gap(4)
+						col.Children(func() {
+							ui.Box(c.Key("art")).Height(82).Radius(8).Draw(func(p *ui.Painter, r ui.Rect) {
+								p.FillGradient(r, ui.LinearGradient{Angle: 140, From: ui.Hex(l.from), To: ui.Hex(l.to)}, 8)
+								if glass {
+									// Glass catches a little light on the cards too.
+									p.Fill(ui.Rect{X: r.X + r.W*0.1, Y: r.Y + r.H*0.08, W: r.W * 0.5, H: r.H * 0.35}, white.Alpha(0.1), 999)
+								}
+							})
+							ui.Text(c, l.name).FontSize(12).TextColor(inkCol).SingleLine()
+						})
+					}
+				})
+			})
+			bar := ui.Row(c.Key("look-bar")).Absolute().Gap(10).AlignItems(ui.Center)
+			round := float32(999)
+			if s.BarDocked {
+				round = 0
+				bar.Left(132).Right(0).Bottom(0).Height(50).Padding(0, 14, 0, 12).Radius(0, 0, 14, 0)
+			} else {
+				bar.Left(146).Right(14).Bottom(12).Height(46).Padding(0, 12, 0, 7).Radius(999)
+			}
+			barBgDark, barBgLight := ui.RGB(43, 42, 48), ui.RGB(255, 255, 255)
+			switch {
+			case glass && !s.BarFrost && round > 0:
+				// The liquid glass the bar is made of.
+				bar.Material(a.floatGlass(dark)).Border(1, white.Alpha(0.18))
+			case glass:
+				bg := barBgDark
+				if !dark {
+					bg = barBgLight
+				}
+				bar.Background(bg.Alpha(0.72)).Border(1, inkCol.Alpha(0.1))
+			default:
+				bg := barBgDark
+				if !dark {
+					bg = barBgLight
+				}
+				bar.Background(bg)
+			}
+			bar.Children(func() {
+				settingsCoverBox(c, "disc", 32, 999)
+				ui.Column(c.Key("look-track")).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+					ui.Text(c, "Galway Girl").FontSize(12).FontWeight(600).TextColor(inkCol).SingleLine()
+					ui.Box(c.Key("progress")).Height(3).Draw(func(p *ui.Painter, r ui.Rect) {
+						p.Fill(r, inkCol.Alpha(0.2), 1.5)
+						p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * 0.44, H: r.H}, accent, 1.5)
+					})
+				})
+				ui.Icon(c, iconPrev).Size(15, 15).Shrink(0).TextColor(inkCol)
+				playCol := accent
+				playInk := white
+				if accent == white {
+					playInk = ui.RGB(20, 20, 24)
+				}
+				ui.Box(c.Key("play")).Size(28, 28).Radius(999).Center().Shrink(0).Background(playCol).Children(func() {
+					ui.Icon(c, iconPause).Size(13, 13).TextColor(playInk)
+				})
+				ui.Icon(c, iconNext).Size(15, 15).Shrink(0).TextColor(inkCol)
+			})
+		})
+	})
 }
 
 // homePicture is 首页与侧栏's picture and the tabs under it: 侧栏, 台历 and
 // 首页模块, each showing its own manager in place.
-func (a *app) homePicture(k *settingsKit) {
+func (a *app) homePictureLegacy(k *settingsKit) {
 	s := &a.settings
 	c, ink := k.c, k.ink
 	card := ui.Box(c.Key("home-card")).Margin(10, 18, 4, 18).Radius(18).
@@ -117,19 +177,45 @@ func (a *app) homePicture(k *settingsKit) {
 		ui.Box(c.Key("home-picture")).Height(226).Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Clip(r, 18, func() {
 				dark := a.pal.dark
-				if dark {
-					p.FillGradient(r, ui.LinearGradient{Angle: 145, From: ui.RGB(56, 50, 46), To: ui.RGB(36, 31, 29)}, 0)
-				} else {
-					p.FillGradient(r, ui.LinearGradient{Angle: 145, From: ui.RGB(226, 205, 179), To: ui.RGB(176, 143, 111)}, 0)
+				tint := a.thumbTint()
+				from, to := ui.RGB(56, 50, 46), ui.RGB(36, 31, 29)
+				if !dark {
+					from, to = ui.RGB(226, 205, 179), ui.RGB(176, 143, 111)
 				}
+				// The material under 外观 follows into this picture: 纯色 keeps
+				// the neutral stage, 封面色 and the glass settings tint it with
+				// the cover's colors and catch light on the glass.
+				if s.GlobalGlass {
+					from, to = from.Mix(tint, 0.45), to.Mix(tint, 0.32)
+				} else if s.mainGlass() || s.sidebarGlass() {
+					from, to = from.Mix(tint, 0.3), to.Mix(tint, 0.2)
+				}
+				p.FillGradient(r, ui.LinearGradient{Angle: 145, From: from, To: to}, 0)
 				win := ui.Rect{X: r.X + 22, Y: r.Y + 20, W: r.W - 44, H: r.H - 40}
 				base := ui.RGB(255, 253, 249)
 				side := ui.RGB(243, 238, 231)
 				if dark {
 					base, side = ui.RGB(28, 27, 32), ui.RGB(38, 36, 43)
 				}
+				if s.mainGlass() {
+					base = base.Mix(tint, 0.28)
+				}
+				if s.sidebarGlass() {
+					side = side.Mix(tint, 0.36)
+				}
+				if s.GlobalGlass {
+					base = base.Mix(tint, 0.34)
+					side = side.Mix(tint, 0.24)
+				}
 				p.Fill(win, base, 14)
-				p.Fill(ui.Rect{X: win.X, Y: win.Y, W: 150, H: win.H}, side, 14)
+				if s.mainGlass() {
+					p.FillGradient(win, ui.LinearGradient{Angle: 150, From: tint.Mix(base, 0.25).Alpha(0.45), To: base.Alpha(0)}, 14)
+				}
+				sb := ui.Rect{X: win.X, Y: win.Y, W: 150, H: win.H}
+				p.Fill(sb, side, 14)
+				if s.sidebarGlass() {
+					p.FillGradient(sb, ui.LinearGradient{Angle: 170, From: tint.Alpha(0.2), To: ui.RGBA(0, 0, 0, 0)}, 14)
+				}
 				fg := ui.RGB(30, 29, 33)
 				muted := fg.Alpha(0.35)
 				if dark {

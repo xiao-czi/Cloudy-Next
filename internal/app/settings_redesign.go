@@ -351,61 +351,6 @@ func (a *app) normalizeWaves(k *settingsKit) {
 	})
 }
 
-// lyricsPreview is the head picture of the 歌词 page: desktop lyrics over a
-// dusk gradient with a few color swatches, in the style of 1.5.5.
-func (a *app) lyricsPreview(k *settingsKit) {
-	c, ink := k.c, k.ink
-	s := &a.settings
-	accent := a.pal.accent
-	box := ui.Box(c.Key("lyrics-preview")).Height(176).Radius(18).Margin(18, 0, 0, 0).Label("歌词预览")
-	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Clip(r, 18, func() {
-			top := ui.RGB(52, 92, 170)
-			bot := ui.RGB(112, 96, 182)
-			p.FillGradient(r, ui.LinearGradient{Angle: 180, From: top, To: bot}, 18)
-			// Sun and hills on the right.
-			sun := ui.Rect{X: r.X + r.W*0.78, Y: r.Y + 34, W: 44, H: 44}
-			p.Fill(sun, ui.RGBA(255, 232, 196, 0.9), 22)
-			hill := ui.Rect{X: r.X + r.W*0.42, Y: r.Y + 96, W: r.W * 0.68, H: 130}
-			p.Fill(hill, ui.RGBA(37, 45, 94, 0.55), 80)
-			p.Fill(ui.Rect{X: r.X + r.W*0.60, Y: r.Y + 122, W: r.W * 0.46, H: 100}, ui.RGBA(27, 33, 72, 0.55), 60)
-			// The lyric capsule on the left, as desktop lyrics show it.
-			capsule := ui.Rect{X: r.X + 26, Y: r.Y + 22, W: r.W * 0.38, H: 96}
-			p.FillGradient(capsule, ui.LinearGradient{Angle: 160, From: ui.RGBA(26, 58, 110, 0.88), To: ui.RGBA(61, 82, 138, 0.88)}, 14)
-			p.Stroke(capsule, ui.RGBA(255, 255, 255, 0.35), 14, 1)
-			// Cover square.
-			cover := ui.Rect{X: capsule.X + 14, Y: capsule.Y + 16, W: 42, H: 42}
-			p.Fill(cover, ui.RGBA(214, 210, 198, 0.95), 8)
-			p.Fill(ui.Rect{X: cover.X, Y: cover.Y + 24, W: cover.W, H: 18}, ui.RGB(148, 158, 116).Alpha(0.9), 6)
-			// Small desktop words and progress hairline.
-			p.Fill(ui.Rect{X: capsule.X + 68, Y: capsule.Y + 22, W: 112, H: 7}, ui.RGBA(255, 255, 255, 0.22), 3)
-			p.Fill(ui.Rect{X: capsule.X + 68, Y: capsule.Y + 38, W: 146, H: 10}, ui.RGBA(255, 255, 255, 0.85), 4)
-			p.Fill(ui.Rect{X: capsule.X + 68, Y: capsule.Y + 58, W: 92, H: 6}, ui.RGBA(255, 255, 255, 0.3), 3)
-			p.Fill(ui.Rect{X: capsule.X + 16, Y: capsule.Y + 78, W: capsule.W - 32, H: 2}, ui.RGBA(255, 255, 255, 0.25), 1)
-			p.Fill(ui.Rect{X: capsule.X + 16, Y: capsule.Y + 78, W: (capsule.W - 32) * 0.35, H: 2}, ui.RGBA(255, 255, 255, 0.9), 1)
-			// Floating lyric on the right.
-			p.Fill(ui.Rect{X: r.X + r.W*0.67, Y: r.Y + 102, W: 156, H: 34}, ui.RGBA(22, 27, 58, 0.42), 10)
-			_ = accent
-		})
-	})
-	box.Children(func() {
-		ui.Row(c.Key("lyrics-preview-foot")).Height(176).Padding(28, 146, 18, 12).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Grow(1)
-			swatches := []ui.Color{ui.RGB(113, 150, 235), ui.RGB(190, 202, 244), ui.RGB(240, 206, 125), ui.RGB(232, 148, 172)}
-			if s.DeskColor != "" {
-				if c0, ok := parseHexColor(s.DeskColor); ok {
-					swatches[0] = c0
-				}
-			}
-			for i, col := range swatches {
-				ui.Box(c.Key(i)).Size(14, 14).Radius(4).Background(col)
-			}
-			ui.Text(c, "歌词预览").FontSize(11.5).TextColor(white.Alpha(0.75))
-			_ = ink
-		})
-	})
-}
-
 // parseHexColor reads a #rrggbb color from settings.
 func parseHexColor(s string) (ui.Color, bool) {
 	if len(s) == 7 && s[0] == '#' {

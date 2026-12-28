@@ -2,7 +2,7 @@
   "name": "Cloudy Next",
   "identifier": "io.github.nya-owo.cloud-nya",
   "slug": "cloudy-next",
-  "version": "2.3.0",
+  "version": "2.4.5",
   "out": "build",
   "fileAssociations": [
     { "ext": ["mp3"], "name": "MP3 音频", "mimeType": "audio/mpeg", "role": "Viewer" },

@@ -128,15 +128,23 @@ func (a *app) nextActions(song netease.Track) []menuAction {
 	if a.together.in {
 		return nil
 	}
+	return []menuAction{{label: "再听一遍", icon: iconRepeat1, checked: a.pl.Again(), do: a.toggleAgain}}
+}
+
+// toggleAgain switches 再听一遍 for the song playing: it plays once more as
+// it ends, and a second press takes that back. Shared by the song's menu,
+// the tray menu and the global shortcut.
+func (a *app) toggleAgain() {
+	if a.pl.Current() == nil || a.together.in {
+		return
+	}
 	on := a.pl.Again()
-	return []menuAction{{label: "再听一遍", icon: iconRepeat1, checked: on, do: func() {
-		a.pl.SetAgain(!on)
-		a.toast = "这首播完再听一遍"
-		if on {
-			a.toast = "播完不再重听"
-		}
-		a.redraw()
-	}}}
+	a.pl.SetAgain(!on)
+	a.toast = "这首播完再听一遍"
+	if on {
+		a.toast = "播完不再重听"
+	}
+	a.redraw()
 }
 
 // togetherAction is 一起听 in the menu of song: it opens the panel, to
@@ -401,6 +409,3 @@ func (a *app) setQuality(level string) {
 		}
 	}
 }
-
-
-

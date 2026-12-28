@@ -31,4 +31,6 @@ func (s *tbScanner) stop()                       {}
 func tbAttach(hwnd, taskbar uintptr) bool        { return false }
 func tbParent(uintptr) uintptr                   { return 0 }
 func tbMove(hwnd uintptr, x, y, w, h int32)      {}
+func tbRaise(uintptr)                            {}
+func tbSetShape(uintptr, [][2]int32) bool        { return false }
 func tbSetOwn(tbRect)                            {}

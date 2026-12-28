@@ -25,6 +25,11 @@ const (
 	// hiddenDelay is how long after the window hides or minimizes: past
 	// the two seconds after which its renderer frees its frame.
 	hiddenDelay = 2500 * time.Millisecond
+	// deepWSTarget is the working set a hidden, minimized or fully covered
+	// window is trimmed to: the 10–30 MB range the app used to sit in when
+	// put away. Unlike active trimming (gentleWSHigh/gentleWSTarget), this
+	// deliberately goes below releaseLow, because nothing is being drawn.
+	deepWSTarget = 24 << 20
 	// blurDelay is how long after the window loses the focus to another.
 	blurDelay = 3 * time.Second
 	// pageDelay is how long after the last change of page, browsing having
@@ -35,6 +40,13 @@ const (
 	// window, covers and fonts is smoother with memory headroom, and the
 	// app settles under the cap afterwards (the user, 2026-12-24).
 	startupGrace = 10 * time.Second
+	// startupWSHigh and startupWSTarget keep startup from ballooning past
+	// ~160 MB while the grace still lets normal loading stay loose: when it
+	// goes over startupWSHigh (e.g. opening settings and loading covers and
+	// shaders right after launch), Windows trims only the excess down to
+	// about startupWSTarget; below it startup is left alone.
+	startupWSHigh   = 160 << 20
+	startupWSTarget = 110 << 20
 	// startupGCPercent and steadyGCPercent are Go's GC target before and
 	// after startupGrace. 100 lets the heap grow instead of collecting
 	// during the first frames; 40 keeps the steady heap small.
@@ -93,6 +105,12 @@ func (a *app) releaseSoon() { a.releaseAfter(releaseDelay, 0) }
 // last went back.
 func (a *app) releaseAfter(d time.Duration, worth uint64) {
 	m := &a.mem
+	if a.deepHidden.Load() {
+		// A hidden, minimized or covered window should get back down to
+		// deepWSTarget without waiting for an event's gap or worth.
+		worth = 0
+		d = min(d, hiddenDelay)
+	}
 	if m.pending {
 		m.worth = min(m.worth, worth)
 	} else {
@@ -122,7 +140,8 @@ func (a *app) releaseDue() {
 	if !m.pending {
 		return
 	}
-	if a.inStartupGrace() {
+	deep := a.deepHidden.Load()
+	if a.inStartupGrace() && !deep {
 		m.pending = false
 		return
 	}
@@ -135,7 +154,7 @@ func (a *app) releaseDue() {
 		return
 	}
 	m.pending = false
-	if m.worth > 0 && (time.Since(m.last) < eventGap || reclaimable() < m.worth) {
+	if !deep && m.worth > 0 && (time.Since(m.last) < eventGap || reclaimable() < m.worth) {
 		return
 	}
 	a.freeOSMemory()
@@ -190,6 +209,21 @@ func (a *app) trimHigh() {
 	m.lastTrim = time.Now()
 }
 
+// trimStartup keeps the resident memory bounded during the startup grace
+// without tightening Go's GC or trimming below startupWSTarget, preserving
+// smooth first frames while stopping a spike from growing to 200–400 MB.
+func (a *app) trimStartup() {
+	if !a.inStartupGrace() || a.npMoving() || a.deepHidden.Load() || time.Since(a.mem.lastTrim) < trimGap {
+		return
+	}
+	if workingSet() < startupWSHigh {
+		return
+	}
+	if trimWorkingSetTo(startupWSTarget) {
+		a.mem.lastTrim = time.Now()
+	}
+}
+
 // watchQuiet has quietCheck look every quietEvery for as long as the app
 // runs. The first 10 seconds after starting are left alone (startupGrace):
 // the window, covers and fonts are still loading, and collecting or
@@ -197,15 +231,28 @@ func (a *app) trimHigh() {
 // steadyGCPercent and the working set is gradually brought under softCap.
 func (a *app) watchQuiet() {
 	go func() {
-		if a.inStartupGrace() {
-			time.Sleep(time.Until(a.startedAt.Add(startupGrace)))
-		}
-		mygo.RunOnMain(func() { debug.SetGCPercent(steadyGCPercent) })
+		tight := false
 		for range time.Tick(quietEvery) {
+			// Covered-window detection runs from the start too: a window put
+			// behind a maximized one should give its memory back even in the
+			// first seconds.
+			a.pollOcclusion()
 			if a.inStartupGrace() {
+				if workingSet() >= startupWSHigh {
+					mygo.RunOnMain(a.trimStartup)
+				}
 				continue
 			}
+			if !tight {
+				mygo.RunOnMain(func() { debug.SetGCPercent(steadyGCPercent) })
+				tight = true
+			}
 			raiseLimit()
+			if a.deepHidden.Load() {
+				// releaseHidden/releaseDue already owns memory while the
+				// window is hidden, minimized or covered.
+				continue
+			}
 			if workingSet() >= gentleWSHigh {
 				mygo.RunOnMain(a.trimHigh)
 			} else if reclaimable() >= quietWorth || workingSet() >= softCap {
@@ -215,6 +262,21 @@ func (a *app) watchQuiet() {
 	}()
 }
 
+// pollOcclusion sees whether another maximized window fully covers the main
+// window, and hands the change to the main thread. Called from watchQuiet's
+// goroutine.
+func (a *app) pollOcclusion() {
+	hwnd := a.mainHwnd.Load()
+	if hwnd == 0 {
+		return
+	}
+	on := mainWindowOccluded(hwnd)
+	if on == a.occluded.Load() {
+		return
+	}
+	mygo.RunOnMain(func() { a.setOccluded(on) })
+}
+
 // releaseHidden lets go of what a hidden window has no use for, then gives
 // the memory back: hidden to the tray, what the window drew (releaseViews)
 // too, as it may stay hidden for hours. Minimized, it keeps what it drew as
@@ -222,6 +284,7 @@ func (a *app) watchQuiet() {
 // each kept cover also keeps its texture, and minimized is when the app
 // sits in the background the longest.
 func (a *app) releaseHidden(tray bool) {
+	a.deepHidden.Store(true)
 	a.art.setHidden(true)
 	if tray {
 		a.releaseViews()
@@ -229,6 +292,33 @@ func (a *app) releaseHidden(tray bool) {
 	a.trimPageCaches()
 	a.trimAutoCache()
 	a.releaseAfter(hiddenDelay, 0)
+}
+
+// clearDeepHidden leaves the low-memory state of a hidden, minimized or
+// covered window, as it shows, restores or gets the focus again.
+func (a *app) clearDeepHidden() {
+	a.occluded.Store(false)
+	if a.deepHidden.Swap(false) {
+		a.art.setHidden(false)
+	}
+}
+
+// setOccluded enters or leaves the covered-window low-memory state. Runs on
+// the main thread, from watchQuiet's check or the window's own events.
+func (a *app) setOccluded(on bool) {
+	if on == a.occluded.Load() {
+		return
+	}
+	a.occluded.Store(on)
+	if a.win == nil || !a.win.IsVisible() || a.win.IsMinimized() {
+		return
+	}
+	if on {
+		a.releaseHidden(false)
+		return
+	}
+	a.clearDeepHidden()
+	a.redraw()
 }
 
 // releaseViews lets go of what the window drew, each of it drawn again for
@@ -267,10 +357,11 @@ func (c *artCache) setHidden(hidden bool) {
 func (a *app) npMoving() bool { return a.npK > 0.001 && a.npK < 0.999 }
 
 func (a *app) freeOSMemory() {
-	if a.inStartupGrace() {
+	deep := a.deepHidden.Load()
+	if a.inStartupGrace() && !deep {
 		return
 	}
-	if ws := workingSet(); ws > 0 && ws < releaseLow {
+	if ws := workingSet(); !deep && ws > 0 && ws < releaseLow {
 		// Already at the bottom of the range we want to stay in: collecting
 		// now would only drop the working set lower and make the next frames
 		// fault it all back in.
@@ -282,6 +373,13 @@ func (a *app) freeOSMemory() {
 	// window's frames need not wait for.
 	go func() {
 		debug.FreeOSMemory()
+		if a.deepHidden.Load() {
+			// Nothing is being drawn: trim the resident pages down to the
+			// deep-hidden target instead of leaving them around for the
+			// renderer to hold. Restoring the window faults back only what
+			// the next frames use.
+			trimWorkingSetTo(deepWSTarget)
+		}
 		// The working set is bounded separately by trimHigh, which asks
 		// Windows to drop only pages above a target instead of emptying it
 		// from ~100 MB to ~9 MB (the user, 2026-12-24).

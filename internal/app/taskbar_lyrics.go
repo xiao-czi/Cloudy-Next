@@ -29,9 +29,6 @@ type tbState struct {
 	winW   float32
 	placed tbRect // where the window was put, in the taskbar's pixels
 	over   bool   // the pointer is over it
-	// pausedAt is when the song was paused: the lyrics leave the taskbar
-	// tbPauseHide later, as nothing is sung, unless the pointer is there.
-	pausedAt time.Time
 	// widthOf is the song and lyrics want was measured for.
 	widthOf tbWidthKey
 	swap    tbSwap
@@ -40,6 +37,19 @@ type tbState struct {
 	// the room (tbSlide).
 	slideMain, slideSub deskSlideState
 	gpu                 bool // the lyrics paint on the GPU, to fade the ends of a line sliding
+	shape               tbShapeCache
+	// watchSeq keeps one watchdog chain alive at a time: every second it
+	// puts the window back on top of the taskbar and shows it again if it
+	// was hidden or covered, until the lyrics are turned off.
+	watchSeq uint64
+}
+
+// tbShapeCache is the horizontal hit region last put on the taskbar lyrics
+// window: clicks outside it belong to the taskbar's empty area, not Cloudy.
+type tbShapeCache struct {
+	hwnd  uintptr
+	n     int
+	spans [2][2]int32
 }
 
 // tbSwap is the lines changing: the ones before going up and out as the
@@ -72,12 +82,15 @@ type tbWidthKey struct {
 	lines int
 }
 
-const tbPauseHide = 10 * time.Second
-
 // How wide the taskbar lyrics may be, in DIPs: the shortest that still
 // holds the cover, the buttons and a few words; the longest before a line
 // is better cut short than taking the taskbar.
 const tbMinW, tbMaxW = 180, 440
+
+// tbWatchEvery is how often the watchdog re-raises the taskbar lyric window
+// and shows it again if something took it down, so a right click on the
+// taskbar, a flyout or an Explorer reshuffle cannot leave it gone for good.
+const tbWatchEvery = time.Second
 
 // tbTrackKey identifies the song for the taskbar lyrics: its id, and where
 // a local file is, so that two sources with one id do not look alike.
@@ -99,6 +112,7 @@ func (a *app) applyTaskbarLyrics() {
 	}
 	t := &a.tb
 	if !a.settings.TaskbarLyrics {
+		t.watchSeq++
 		t.scan.stop()
 		t.scan, t.layout = nil, tbLayout{}
 		t.placed = tbRect{}
@@ -131,17 +145,36 @@ func (a *app) placeTaskbarLyrics() {
 	if !a.settings.TaskbarLyrics || a.quitting {
 		return
 	}
+	// One watchdog chain: it re-runs this placement next second, which also
+	// re-raises the window over the taskbar's own parts and shows it again
+	// if it was hidden behind them or taken down.
+	t.watchSeq++
+	seq := t.watchSeq
+	time.AfterFunc(tbWatchEvery, func() {
+		a.post(func() {
+			if seq != a.tb.watchSeq || !a.settings.TaskbarLyrics || a.quitting {
+				return
+			}
+			a.placeTaskbarLyrics()
+		})
+	})
 	room, left := l.roomFor(a.settings.TaskbarLyricsSide)
-	idle := false
-	if a.pl.Playing() {
-		t.pausedAt = time.Time{}
-	} else if t.pausedAt.IsZero() {
-		t.pausedAt = time.Now()
-		time.AfterFunc(tbPauseHide+100*time.Millisecond, func() { a.post(a.placeTaskbarLyrics) })
-	} else {
-		idle = time.Since(t.pausedAt) >= tbPauseHide && !t.over
+	// No song: nothing to show. A taskbar scan that failed for a moment is
+	// not a reason to hide lyrics that are already in place: keep them where
+	// they are until the next scan finds the room again.
+	if a.pl.Current() == nil {
+		if t.win != nil && t.win.IsVisible() {
+			t.win.Hide()
+		}
+		return
 	}
-	if !l.ok || a.pl.Current() == nil || idle || room.w() < tbPx(tbMinW, l.dpi) {
+	if !l.ok {
+		return
+	}
+	// The lyrics stay while paused, as the desktop lyrics do: pausing is
+	// not a reason to take them out of the taskbar. Only having no song, no
+	// room or turning them off hides them.
+	if room.w() < tbPx(tbMinW, l.dpi) {
 		if t.win != nil && t.win.IsVisible() {
 			t.win.Hide()
 		}
@@ -186,6 +219,10 @@ func (a *app) placeTaskbarLyrics() {
 	if !t.win.IsVisible() {
 		t.win.ShowInactive()
 	}
+	// Put it over the taskbar's own parts again: right-clicking the tray
+	// icon or the lyrics, or closing that menu, can reorder the taskbar's
+	// children and leave the lyrics behind them.
+	tbRaise(hwnd)
 }
 
 // openTaskbarLyrics makes the window: a flyout, which alone shows what is
@@ -385,6 +422,9 @@ func (a *app) tbView(c *ui.Context) {
 	}
 	in, out := a.tbSwapping(c, sh, mainOff, subOff)
 	inAlpha, inY, outAlpha, outY := a.deskSwapPose(in, out)
+	mainW, _ := a.tbTextSize(c, sh.main, tbMainSize, 600)
+	subW, _ := a.tbTextSize(c, sh.sub, tbSubSize, 500)
+	textW := max(mainW, subW)
 
 	root.Children(func() {
 		body := ui.Row(c.Key("body")).Width(wide).Shrink(0).FillHeight().AlignItems(ui.Center).Padding(0, tbPad).Gap(tbGap)
@@ -406,13 +446,14 @@ func (a *app) tbView(c *ui.Context) {
 		if over != a.tb.over {
 			a.tb.over = over
 			if !over {
-				a.post(a.placeTaskbarLyrics) // paused long since: it goes now
+				a.post(a.placeTaskbarLyrics) // the window sizes again for the room
 			}
 		}
 		shown := body.AnimateTo("over", b2f(over), motionHover)
 		if shown > 0 && shown < 1 {
 			c.AnimationFrame()
 		}
+		a.shapeTaskbarLyrics(wide, left, l, room, textW, over)
 		body.Children(func() {
 			cover := ui.ButtonBase(c.Key("cover")).Size(tbCover, tbCover).Shrink(0).FocusRing(false).
 				Cursor(ui.CursorPointer).Label("打开 Cloudy")
@@ -624,6 +665,69 @@ func (a *app) tbButtons(c *ui.Context, ink ui.Color, shown float32, left bool) {
 			a.pl.Next()
 		}
 	})
+}
+
+// tbShapeRects returns the horizontal spans (DIPs, full height) of the
+// taskbar lyrics window that should receive the pointer: the cover and
+// current line, and while hovered the whole body so the pointer can cross
+// to the buttons. Everything else is left to the taskbar's own menu.
+func tbShapeRects(wide float32, left bool, room tbRect, dpi int, textW float32, over bool) [][2]float32 {
+	const pad = float32(tbPad)
+	textStart := pad + tbCover + tbGap
+	wordsW := max(0, wide-2*pad-tbCover-tbGap)
+	textShown := min(textW, wordsW)
+	buttonsW := float32(4*tbButton + 3*tbButtonGap)
+	btnStart := pad + tbCover + tbGap - (tbButton-16)/2
+	if left {
+		// Content starts at the window's left; the window grows with the
+		// lyrics, so nothing empty trails them.
+		r := max(textStart+textShown, btnStart+buttonsW) + 4
+		return [][2]float32{{0, r}}
+	}
+	roomDip := float32(room.w()) * 96 / float32(dpi)
+	winDip := min(tbMaxW, roomDip)
+	bodyLeft := max(0, winDip-wide)
+	bodyRight := bodyLeft + wide
+	if over {
+		return [][2]float32{{bodyLeft, bodyRight}}
+	}
+	textRight := min(bodyRight, bodyLeft+textStart+textShown+4)
+	return [][2]float32{{bodyLeft, textRight}}
+}
+
+// shapeTaskbarLyrics limits the taskbar child's window region to the lyrics
+// content (cover, current line and the hover buttons), so right-clicking the
+// empty taskbar around it reaches the taskbar's own menu instead of Cloudy's.
+func (a *app) shapeTaskbarLyrics(wide float32, left bool, l tbLayout, room tbRect, textW float32, over bool) {
+	win := a.tb.win
+	if win == nil || !l.ok || l.dpi <= 0 || !a.settings.TaskbarLyrics {
+		return
+	}
+	hwnd := win.NativeHandle()
+	if hwnd == 0 {
+		return
+	}
+	dpi := l.dpi
+	dips := tbShapeRects(wide, left, room, dpi, textW, over)
+	var spans [][2]int32
+	for _, d := range dips {
+		x1, x2 := tbPx(d[0], dpi), tbPx(d[1], dpi)
+		if x2 > x1 {
+			spans = append(spans, [2]int32{x1, x2})
+		}
+	}
+	if len(spans) == 0 {
+		return
+	}
+	var key [2][2]int32
+	copy(key[:], spans)
+	c := &a.tb.shape
+	if c.hwnd == hwnd && c.n == len(spans) && c.spans == key {
+		return
+	}
+	if tbSetShape(hwnd, spans) {
+		c.hwnd, c.n, c.spans = hwnd, len(spans), key
+	}
 }
 
 // tbWidth is how wide the taskbar lyrics are for the song playing: as its

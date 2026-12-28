@@ -179,8 +179,14 @@ func scene(size vec2) vec4 {
 	for j := 0; j < 3; j++ {
 		for i := 0; i < 5; i++ {
 			at := (vec2(float(i), float(j)) + 0.5) / vec2(5.0, 3.0) * size
-			s := backdropSample(at+vec2(-3.0, -2.0)) + backdropSample(at+vec2(3.0, -2.0)) +
-				backdropSample(at+vec2(-3.0, 2.0)) + backdropSample(at+vec2(3.0, 2.0))
+			// The four around each point are averaged anyway, so each can be
+			// read as a single texel (backdropAt) instead of four bilinear
+			// taps (backdropSample): the same 5 × 3 grid and trim, a quarter
+			// of the texture reads in the per-pixel density pass. The three
+			// refraction samples stay bilinear so the glass itself is still
+			// smooth.
+			s := backdropAt(at+vec2(-3.0, -2.0)) + backdropAt(at+vec2(3.0, -2.0)) +
+				backdropAt(at+vec2(-3.0, 2.0)) + backdropAt(at+vec2(3.0, 2.0))
 			s /= 4.0
 			rgb := s.rgb / max(s.a, 0.01)
 			l := dot(rgb, vec3(0.299, 0.587, 0.114))

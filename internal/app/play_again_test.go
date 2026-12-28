@@ -61,3 +61,34 @@ func TestPlayAgainInTheMenus(t *testing.T) {
 		t.Fatalf("in a room the song playing offers %v", acts)
 	}
 }
+
+// 再听一遍 is also a global shortcut action (Ctrl+Alt+R by default), using
+// the same toggle and leaving the room's shared playback alone.
+func TestPlayAgainShortcut(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.pl.Cue([]netease.Track{{ID: 1, Name: "一"}})
+	var act shortcutAction
+	for _, s := range shortcutActions {
+		if s.id == "again" {
+			act = s
+			break
+		}
+	}
+	if act.do == nil || len(act.keys) == 0 || act.keys[0] != "Ctrl+Alt+R" {
+		t.Fatalf("again shortcut = %+v", act)
+	}
+	act.do(a)
+	if !a.pl.Again() || a.toast == "" {
+		t.Fatal("shortcut did not enable 再听一遍")
+	}
+	act.do(a)
+	if a.pl.Again() {
+		t.Fatal("shortcut did not take 再听一遍 back")
+	}
+	a.together.in = true
+	act.do(a)
+	if a.pl.Again() {
+		t.Fatal("shortcut enabled 再听一遍 in a room")
+	}
+}

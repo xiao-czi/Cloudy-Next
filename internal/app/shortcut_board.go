@@ -62,7 +62,7 @@ var boardFKeys = func() []boardKey {
 // shortcutCaps are what the actions are called on a key.
 var shortcutCaps = map[string]string{
 	"play": "播放", "next": "下一首", "prev": "上一首", "volume-up": "音量+", "volume-down": "音量-",
-	"mute": "静音", "like": "喜欢", "show": "窗口", "desk": "歌词", "desk-lock": "锁歌词",
+	"mute": "静音", "again": "重听", "like": "喜欢", "show": "窗口", "desk": "歌词", "desk-lock": "锁歌词",
 }
 
 // splitKeys is a combination's modifiers, as Ctrl+Alt, and its key.

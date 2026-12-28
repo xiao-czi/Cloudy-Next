@@ -32,6 +32,11 @@ var (
 	procGetWindowLongPtrTb = user32.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtrTb = user32.NewProc("SetWindowLongPtrW")
 	procSetWindowPosTb     = user32.NewProc("SetWindowPos")
+	procSetWindowRgnTb     = user32.NewProc("SetWindowRgn")
+	procGetClientRectTb    = user32.NewProc("GetClientRect")
+	procCreateRectRgnTb    = syscall.NewLazyDLL("gdi32.dll").NewProc("CreateRectRgn")
+	procCombineRgnTb       = syscall.NewLazyDLL("gdi32.dll").NewProc("CombineRgn")
+	procDeleteObjectTb     = syscall.NewLazyDLL("gdi32.dll").NewProc("DeleteObject")
 	procFindWindowTb       = user32.NewProc("FindWindowW")
 	procFindWindowExTb     = user32.NewProc("FindWindowExW")
 	procGetDpiForWindowTb  = user32.NewProc("GetDpiForWindow")
@@ -124,6 +129,66 @@ func tbMove(hwnd uintptr, x, y, w, h int32) {
 	procSetWindowPosTb.Call(hwnd, 0 /* HWND_TOP */, uintptr(x), uintptr(y), uintptr(w), uintptr(h), swpNoActivate)
 }
 
+// tbRaise puts the child at the top of the taskbar's children again without
+// moving, resizing or taking focus (taskbar right-clicks and flyouts can
+// reorder them and leave the lyrics under the taskbar's own parts).
+func tbRaise(hwnd uintptr) {
+	const (
+		swpNoSize     = 0x0001
+		swpNoMove     = 0x0002
+		swpNoActivate = 0x0010
+		swpShow       = 0x0040
+	)
+	procSetWindowPosTb.Call(hwnd, 0 /* HWND_TOP */, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoActivate|swpShow)
+}
+
+// tbClientSize returns the window hwnd's client size in pixels.
+func tbClientSize(hwnd uintptr) (w, h int32) {
+	var r tbRect
+	if ok, _, _ := procGetClientRectTb.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok != 0 {
+		return r.w(), r.h()
+	}
+	return 0, 0
+}
+
+// tbSetShape shapes the window to the given horizontal spans (x1, x2 in
+// client pixels, full height), so clicks outside the lyrics content fall
+// through to the taskbar's own empty area instead of opening Cloudy's menu.
+// An empty spans list restores the whole window.
+func tbSetShape(hwnd uintptr, spans [][2]int32) bool {
+	if hwnd == 0 {
+		return false
+	}
+	_, h := tbClientSize(hwnd)
+	if h <= 0 {
+		return false
+	}
+	if len(spans) == 0 {
+		procSetWindowRgnTb.Call(hwnd, 0, 0)
+		return true
+	}
+	region, _, _ := procCreateRectRgnTb.Call(0, 0, 0, 0)
+	if region == 0 {
+		return false
+	}
+	for _, sp := range spans {
+		if sp[1] <= sp[0] {
+			continue
+		}
+		part, _, _ := procCreateRectRgnTb.Call(uintptr(sp[0]), 0, uintptr(sp[1]), uintptr(h))
+		if part == 0 {
+			continue
+		}
+		procCombineRgnTb.Call(region, region, part, 2 /* RGN_OR */)
+		procDeleteObjectTb.Call(part)
+	}
+	if ok, _, _ := procSetWindowRgnTb.Call(hwnd, region, 1); ok == 0 {
+		procDeleteObjectTb.Call(region)
+		return false
+	}
+	return true
+}
+
 // tbScanner looks at the taskbar on a thread of its own and hands what it
 // finds to got, as it changes.
 type tbScanner struct {
@@ -194,6 +259,14 @@ func (s *tbScanner) run(got func(tbLayout)) {
 	var lastLook time.Time
 	look := func() {
 		l := u.scan()
+		if !l.ok {
+			// A scan that fails for a moment (Explorer busy while the
+			// taskbar changes) is not a layout: keep the room last found
+			// and try again in about a second instead of taking the lyrics
+			// down or waiting the whole ten seconds.
+			lastLook = time.Now().Add(-9 * time.Second)
+			return
+		}
 		lastLook = time.Now()
 		if l != last {
 			last = l

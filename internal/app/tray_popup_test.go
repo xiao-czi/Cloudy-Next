@@ -221,6 +221,37 @@ func TestTrayPopupCommands(t *testing.T) {
 	}
 }
 
+// The tray menu has a volume slider and 再听一遍; pressing the row toggles
+// the player's repeat-once, and the menu stays a fixed height that fits it.
+func TestTrayPopupVolumeAndAgain(t *testing.T) {
+	a, tt, windows := trayPopupFixture(t)
+	a.pl.Cue([]netease.Track{{ID: 7, Name: "宝船"}})
+	a.toggleTrayPopup()
+	tt.Frame()
+	if _, ok := tt.Find("音量"); !ok {
+		t.Fatal("tray menu has no volume slider")
+	}
+	if err := tt.Click("再听一遍"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	w := (*windows)[len(*windows)-1]
+	if a.trayPopup != nil || w.visible {
+		t.Fatalf("再听一遍 did not close the tray menu: popup=%v visible=%v destroyed=%v windows=%d", a.trayPopup != nil, w.visible, w.destroyed, len(*windows))
+	}
+	w.flush()
+	if !w.destroyed || !a.pl.Again() || a.toast == "" {
+		t.Fatalf("再听一遍: destroyed=%v again=%v toast=%q", w.destroyed, a.pl.Again(), a.toast)
+	}
+	a.toggleTrayPopup()
+	tt.Frame()
+	if _, ok := tt.Find("已开启"); !ok {
+		t.Fatal("tray menu does not show 再听一遍 as on")
+	}
+	a.closeTrayPopup()
+	(*windows)[len(*windows)-1].flush()
+}
+
 // Repeated right-click, outside dismissal and Escape must release only their own popup.
 func TestTrayPopupLifecycle(t *testing.T) {
 	a, tt, windows := trayPopupFixture(t)

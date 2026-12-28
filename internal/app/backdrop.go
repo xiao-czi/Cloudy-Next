@@ -107,6 +107,26 @@ var fogShader = sync.OnceValue(func() *shader.Shader { return shader.MustCompile
 // CPU: at the full canvas a bokeh scene took over three seconds a frame.
 const cpuBackdropPixels = 2048
 
+// sceneCanvasPixels caps the canvas a GPU backdrop scene paints into. The
+// scenes are soft, slowly moving gradients, so painting them at up to about
+// 450 px across and scaling up looks the same, while a full-screen Now
+// Playing no longer runs a heavy fbm shader over a million pixels 30 times a
+// second. The fine overlays (stars, water) stay at their own resolution.
+const sceneCanvasPixels = 120 << 10
+
+// sceneCanvasSize returns the canvas a GPU scene gets: half the window at
+// most, and no more than sceneCanvasPixels in all.
+func sceneCanvasSize(w, h float32) (int, int) {
+	if w <= 0 || h <= 0 {
+		return 1, 1
+	}
+	div := float64(2)
+	if area := float64(w) * float64(h); area/(div*div) > sceneCanvasPixels {
+		div = math.Sqrt(area / sceneCanvasPixels)
+	}
+	return max(1, int(float64(w)/div)) + 1, max(1, int(float64(h)/div)) + 1
+}
+
 // cpuBackdropSize returns the canvas a scene painted on the CPU gets, with
 // the window's shape and no more than cpuBackdropPixels in all.
 func cpuBackdropSize(w, h float32) (int, int) {
@@ -149,6 +169,12 @@ type backdropCache struct {
 	// pointer is the pointer as the silk feels it, swell the music.
 	pointer silkPointer
 	swell   silkSwell
+	// over caches the fine scene overlay (stars, water) at DIP resolution
+	// and 15 fps instead of painting a full-resolution shader every frame.
+	over   *ui.Canvas
+	overW  int
+	overH  int
+	overAt time.Time
 }
 
 // backdrop paints the backdrop behind Now Playing, still or fog.
@@ -174,16 +200,19 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float
 			tint = a.settings.tintOf(scene.id, cover)
 		}
 		div := float32(8)
-		if fog && gpu {
-			div = 2
-		}
 		cw, ch := int(r.W/div)+1, int(r.H/div)+1
-		if fog && gpu && scene.silk {
-			// The silk's highlights are fine lines, which a smaller canvas,
-			// scaled up, shows in steps as they move: it is painted at the
-			// display's own pixels, which it is light enough for (about a
-			// millisecond at 2560×1600 on an integrated GPU).
-			cw, ch = int(r.W*p.Scale())+1, int(r.H*p.Scale())+1
+		if fog && gpu {
+			if scene.silk {
+				// The silk's highlights are fine lines, which a smaller canvas,
+				// scaled up, shows in steps as they move: it is painted at the
+				// display's own pixels, which it is light enough for (about a
+				// millisecond at 2560×1600 on an integrated GPU).
+				cw, ch = int(r.W*p.Scale())+1, int(r.H*p.Scale())+1
+			} else {
+				// Soft scenes are capped at sceneCanvasPixels so a full-screen
+				// Now Playing does not run a heavy shader over every pixel.
+				cw, ch = sceneCanvasSize(r.W, r.H)
+			}
 		} else if fog && !gpu {
 			// The CPU paints a scene shader pixel by pixel, so keep its canvas
 			// tiny: the scenery is soft and scales up without showing blocks,
@@ -251,11 +280,15 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float
 			}
 		}
 		due := now.Sub(bd.at) >= frame-2*time.Millisecond
-		if bd.canvas == nil || bd.art != art || bd.tint != tint || bd.fog != fog || bd.style != style || moved && due {
+		sceneChanged := bd.canvas == nil || bd.art != art || bd.tint != tint || bd.fog != fog || bd.style != style
+		if sceneChanged || moved && due {
 			if bd.canvas == nil {
 				bd.canvas = ui.NewCanvas(cw, ch)
 			}
 			bd.art, bd.tint, bd.fog, bd.style, bd.at = art, tint, fog, style, now
+			if sceneChanged {
+				bd.overAt = time.Time{}
+			}
 			bd.canvas.Draw(p, func(cp *ui.Painter) {
 				box := ui.Rect{W: float32(cw), H: float32(ch)}
 				if fog {
@@ -277,13 +310,41 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float
 			}
 		}
 		if fog && gpu && (scene.over != nil || scene.stars > 0) {
-			// Details too fine for the background canvas.
-			drawSceneOver(p, r, style, tint, float32(bd.drift), bass, opacity, drops, leaves)
+			// Details too fine for the small background canvas, cached at DIP
+			// resolution and updated at 15 fps rather than a full-resolution
+			// shader every 30th of a second.
+			a.sceneOver(p, r, style, tint, float32(bd.drift), bass, opacity, drops, leaves, moving, now)
+		} else if bd.over != nil {
+			bd.over, bd.overW, bd.overH, bd.overAt = nil, 0, 0, time.Time{}
 		}
 		if moved {
 			p.After(frame)
 		}
 	})
+}
+
+// sceneOverFPS is how often the fine overlay (stars, water) is repainted into
+// its cached canvas: its motion is gentle or rare, so half the backdrop's 30
+// frames a second looks the same and costs a fraction of the GPU.
+const sceneOverFPS = 15
+
+// sceneOver paints or updates the cached fine overlay of a scene and draws
+// it over r, with the scene's opacity.
+func (a *app) sceneOver(p *ui.Painter, r ui.Rect, style string, tint ui.Color, drift, bass, opacity float32, drops, leaves []float32, moving bool, now time.Time) {
+	bd := &a.backdropCache
+	ow, oh := int(r.W)+1, int(r.H)+1
+	if bd.over == nil || bd.overW != ow || bd.overH != oh {
+		bd.over, bd.overW, bd.overH, bd.overAt = ui.NewCanvas(ow, oh), ow, oh, time.Time{}
+	}
+	every := time.Second / sceneOverFPS
+	if bd.overAt.IsZero() || !moving || now.Sub(bd.overAt) >= every-2*time.Millisecond {
+		bd.overAt = now
+		bd.over.Draw(p, func(cp *ui.Painter) {
+			box := ui.Rect{W: float32(ow), H: float32(oh)}
+			drawSceneOver(cp, box, style, tint, drift, bass, 1, drops, leaves)
+		})
+	}
+	p.ImageRegion(bd.over.Bitmap(), ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(opacity)})
 }
 
 // silkFrame is how often the silk is painted while the pointer stirs it,

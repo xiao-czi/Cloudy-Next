@@ -10,7 +10,7 @@ import (
 
 const (
 	trayPopupWidth  = 288 // 240 DIP menu, with room for its transparent shadow
-	trayPopupHeight = 404
+	trayPopupHeight = 472
 	trayPopupMargin = 24
 	// trayPopupGap is between the icon and the card, not the window: the
 	// window's transparent margin reaches over it.
@@ -208,6 +208,9 @@ func (a *app) finishTrayPopup(action func()) {
 			action()
 			a.redraw()
 		}
+		// Closing the tray menu must not leave the taskbar lyrics hidden
+		// behind the taskbar or dropped after a paused pause/idle check.
+		a.placeTaskbarLyrics()
 	})
 }
 
@@ -234,12 +237,17 @@ func (a *app) trayCommands() [][]trayCommand {
 	if a.miniWin != nil && a.miniWin.IsVisible() {
 		miniState = "已打开"
 	}
+	againState := ""
+	if a.pl.Again() {
+		againState = "已开启"
+	}
 	front := func(fn func()) func() {
 		return func() { mygo.App.Focus(); fn() }
 	}
 	return [][]trayCommand{
 		{{icon: iconHome, label: "打开Cloudy", run: a.showMain}},
 		{
+			{icon: iconRepeat1, label: "再听一遍", status: againState, disabled: a.pl.Current() == nil || a.together.in, run: a.toggleAgain},
 			{icon: iconLyrics, label: "桌面歌词", status: lyricsState, run: a.toggleDeskLyrics},
 			{icon: iconLock, label: lockLabel, status: lockState, run: a.toggleDeskLock},
 			{icon: iconMiniWin, label: "迷你窗口", status: miniState, run: a.showMini},
@@ -397,6 +405,23 @@ func (a *app) trayNowPlaying(c *ui.Context) {
 			if a.trayButton(c, "tray-next", iconNext, "下一首", 16, p.text, 36).Disabled(none).Clicked() {
 				stay(a.pl.Next)
 			}
+		})
+		vol := ui.Row(c.Key("tray-volume-row")).Height(28).Gap(7).AlignItems(ui.Center)
+		vol.HandleInput(func(ev ui.InputEvent) bool {
+			if !a.scrollVolume(ev) {
+				return false
+			}
+			a.trayVolumeAt = c.Now()
+			a.redraw()
+			return true
+		})
+		vol.Children(func() {
+			if a.trayButton(c, "tray-mute", volumeIcon(a.volume), "静音/取消静音", 15, p.muted, 28).Clicked() {
+				stay(a.toggleMute)
+			}
+			a.volumeBar(c, "tray-volume", 136, p.text, p.hover, p.muted, &a.trayVolumeAt, p.pane)
+			ui.Textf(c, "%d%%", int(a.volume*100+0.5)).FontSize(11).FontFeatures("tnum").TextColor(p.muted).
+				Width(32).TextAlign(ui.Center).SingleLine()
 		})
 	})
 }

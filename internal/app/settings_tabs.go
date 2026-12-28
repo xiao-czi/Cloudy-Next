@@ -49,8 +49,8 @@ func (a *app) lyricTabBar(k *settingsKit) {
 	c, ink := k.c, k.ink
 	s := &a.settings
 	sv := &a.settingsView
-	bg := ui.Box(c.Key("lyric-tabs")).Height(50).Radius(13).Margin(10, 18, 4, 18).
-		Background(white.Alpha(0.055)).Border(0.5, ink.line)
+	bg := ui.Box(c.Key("lyric-tabs")).Height(50).Radius(13).Margin(0, 18, 4, 18).
+		Background(white.Alpha(0.04)).Border(0.5, ink.line)
 	bg.Children(func() {
 		ui.Row(c.Key("tabs")).Height(50).Padding(5, 6, 5, 6).Gap(4).Children(func() {
 			a.lyricTabButton(k, 0, "播放页", nil, nil)

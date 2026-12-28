@@ -187,7 +187,7 @@ func (a *app) npSweepGlow(c *ui.Context, l lyrics.Line, st linesStyle, plan *npS
 		// that layer a repaint part of its own, so it updates every frame
 		// with the sweep instead of waiting for the whole page to rebuild.
 		if a.pl != nil && a.pl.Playing() && !a.sweepPaused() {
-			p.AnimationFrameRate(a.sweepRate())
+			p.AnimationFrameRate(min(a.sweepRate(), float32(sweepGlowFPS)))
 		}
 	})
 }
@@ -201,10 +201,14 @@ func (a *app) sweepPaused() bool {
 // The rates the sung line is repainted at while playing: 60 a second even on
 // a 144 or 240 Hz display, where every frame cost more; 30 while glass lies
 // over Now Playing (a dialog, menu, settings or comments drawer), which has
-// to blur what changes underneath every frame.
+// to blur what changes underneath every frame. The soft light behind the
+// line is a blurred layer (costly on the GPU), so it is repainted at 30 at
+// most even when the sharp sweep runs at 60: it is all blur, and 30 looks
+// the same.
 const (
 	sweepFPS        = 60
 	sweepCoveredFPS = 30
+	sweepGlowFPS    = 30
 )
 
 // sweepRate is how often the sweep is painted while the song plays.
