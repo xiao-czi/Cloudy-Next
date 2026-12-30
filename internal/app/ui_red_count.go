@@ -89,8 +89,10 @@ func (a *app) countedHeart(c *ui.Context, tr *netease.Track, size float32, color
 		shade = red
 	}
 	wrap := ui.Box(c).Width(countSlot(size, showCount)).Height(size + 16).AlignItems(ui.Start)
+	tip := ""
 	if s.known {
-		wrap.Tooltip(fmt.Sprintf("%d 人喜欢", s.value.Count))
+		tip = fmt.Sprintf("%d 人喜欢", s.value.Count)
+		a.countTooltip(c, wrap, tip)
 	}
 	wrap.Children(func() {
 		// Counted, the count sits in a notch of the heart's upper right,
@@ -101,19 +103,40 @@ func (a *app) countedHeart(c *ui.Context, tr *netease.Track, size float32, color
 			outline, filled = iconHeartNotch, iconHeartNotchFill
 		}
 		heart := a.heartButton(c.Key("heart"), tr, size, color, red, outline, filled)
-		if s.known {
-			heart.Tooltip(fmt.Sprintf("%d 人喜欢", s.value.Count))
+		if tip != "" {
+			a.countTooltip(c, heart, tip)
 		}
 		if notched {
 			label := redBadge(s.value.Count, s.value.Description)
 			if label == "" {
 				label = count(s.value.Count)
 			}
-			tip := fmt.Sprintf("%d 人喜欢", s.value.Count)
-			notchCount(c.Key("red-count"), label, size, shade).Label(tip).Tooltip(tip)
+			badge := notchCount(c.Key("red-count"), label, size, shade).Label(tip)
+			a.countTooltip(c, badge, tip)
 		}
 	})
 	return wrap
+}
+
+// countTooltip shows an exact like/comment count in a tooltip matched to
+// the surface behind it: a dark pill on dark pages and Now Playing, and a
+// light pill on light pages, instead of always light on dark.
+func (a *app) countTooltip(c *ui.Context, anchor ui.Element, s string) {
+	if s == "" {
+		return
+	}
+	t := c.Theme()
+	fill, text, edge := ui.Hex("#ffffff"), ui.Hex("#1d1d1f"), ui.RGBA(0, 0, 0, 0.1)
+	if a.pal.dark || a.nowPlaying {
+		fill, text, edge = ui.Hex("#2b2b30"), ui.Hex("#f5f5f7"), ui.RGBA(255, 255, 255, 0.12)
+	}
+	ui.TooltipBase(c, anchor, func(tip ui.Element) {
+		tip.MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).Radius(t.Space(1.25)).
+			Background(fill).TextColor(text).Border(1, edge).FontSize(t.FontSize - 1)
+		tip.Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2))
+		tip.Margin(t.Space(1.5), 0, 0, 0)
+		tip.Children(func() { ui.Text(c, s) })
+	})
 }
 
 // countSlot is the width the heart, the comments and the buttons beside

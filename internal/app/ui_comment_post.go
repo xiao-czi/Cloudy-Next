@@ -230,7 +230,7 @@ func (a *app) commentCountButton(c *ui.Context, tr *netease.Track, size float32,
 	tip := ""
 	if cs := a.commentsFor(tr); cs.loaded {
 		tip = fmt.Sprintf("%d 条评论", n)
-		wrap.Tooltip(tip)
+		a.countTooltip(c, wrap, tip)
 	}
 	wrap.Children(func() {
 		on := a.npCommentsOut()
@@ -240,7 +240,7 @@ func (a *app) commentCountButton(c *ui.Context, tr *netease.Track, size float32,
 		}
 		button := commentIcon(c, size, tint, n > 0)
 		if tip != "" {
-			button.Tooltip(tip)
+			a.countTooltip(c, button, tip)
 		}
 		if button.Clicked() {
 			if on {
@@ -252,7 +252,7 @@ func (a *app) commentCountButton(c *ui.Context, tr *netease.Track, size float32,
 		if n > 0 {
 			badge := notchCount(c.Key("comment-count"), commentBadge(n), size, tint)
 			if tip != "" {
-				badge.Tooltip(tip)
+				a.countTooltip(c, badge, tip)
 			}
 		}
 	})
@@ -313,7 +313,7 @@ func (a *app) barCommentButton(c *ui.Context, tr *netease.Track, size float32, c
 	tip := ""
 	if cs.loaded {
 		tip = fmt.Sprintf("%d 条评论", n)
-		wrap.Tooltip(tip)
+		a.countTooltip(c, wrap, tip)
 	}
 	wrap.Children(func() {
 		if !a.nowPlaying && a.songCommentsOut(tr.ID) {
@@ -321,7 +321,7 @@ func (a *app) barCommentButton(c *ui.Context, tr *netease.Track, size float32, c
 		}
 		button := commentIcon(c, size, color, shown > 0)
 		if tip != "" {
-			button.Tooltip(tip)
+			a.countTooltip(c, button, tip)
 		}
 		if button.Clicked() {
 			if a.nowPlaying {
@@ -333,7 +333,7 @@ func (a *app) barCommentButton(c *ui.Context, tr *netease.Track, size float32, c
 		if shown > 0 {
 			badge := notchCount(c.Key("comment-count"), commentBadge(n), size, color)
 			if tip != "" {
-				badge.Tooltip(tip)
+				a.countTooltip(c, badge, tip)
 			}
 		}
 	})
