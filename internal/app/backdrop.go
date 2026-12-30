@@ -22,7 +22,8 @@ import (
 // player's is: fog of the cover's color, billowing as it rises slowly
 // through a deep shade of it, with specks of dust glinting in it, brighter
 // and thicker with the bass. A shader paints it into a canvas, half the
-// window across on the GPU, thirty times a second while the music plays;
+// window across on the GPU, sixty times a second while the page is on screen
+// (thirty when the window is covered or minimized) while the music plays;
 // the CPU paints it still. Paused, the fog glides to a stop, and the
 // canvas stays as it is.
 //
@@ -140,8 +141,12 @@ func cpuBackdropSize(w, h float32) (int, int) {
 	return max(1, int(float64(w)/div)), max(1, int(float64(h)/div))
 }
 
-// backdropFrame is how often the fog is painted while it moves.
-const backdropFrame = time.Second / 30
+// backdropFrame is how often the fog is painted while it moves in the
+// background (covered or minimized); on screen it keeps up with the display.
+const (
+	backdropFrame     = time.Second / 30
+	backdropLiveFrame = time.Second / 60
+)
 
 // backdropFade is how long another song's backdrop takes to fade in.
 const backdropFade = 700 * time.Millisecond
@@ -260,6 +265,16 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float
 		bd.swell.step(now, bd.level.group(0, 6), bd.level.group(16, player.Bands))
 		bass := bd.swell.bass
 		frame := backdropFrame
+		onScreen := !a.occluded.Load() && !a.deepHidden.Load()
+		if onScreen && a.win != nil {
+			onScreen = a.win.IsVisible() && !a.win.IsMinimized()
+		}
+		if onScreen {
+			// The page is on screen: paint the backdrop at display pace and
+			// the fine overlay at 30 fps. Covered or minimized, both drop back
+			// to half that so the app stays quiet in the background.
+			frame = backdropLiveFrame
+		}
 		var silk *silkInput
 		if fog && scene.silk {
 			silk = &silkInput{bass: bd.swell.bass, high: bd.swell.high}
@@ -311,9 +326,10 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float
 		}
 		if fog && gpu && (scene.over != nil || scene.stars > 0) {
 			// Details too fine for the small background canvas, cached at DIP
-			// resolution and updated at 15 fps rather than a full-resolution
-			// shader every 30th of a second.
-			a.sceneOver(p, r, style, tint, float32(bd.drift), bass, opacity, drops, leaves, moving, now)
+			// resolution and updated at 30 fps on screen (half that when the
+			// window is covered or minimized) rather than a full-resolution
+			// shader every frame.
+			a.sceneOver(p, r, style, tint, float32(bd.drift), bass, opacity, drops, leaves, moving, onScreen, now)
 		} else if bd.over != nil {
 			bd.over, bd.overW, bd.overH, bd.overAt = nil, 0, 0, time.Time{}
 		}
@@ -324,19 +340,25 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float
 }
 
 // sceneOverFPS is how often the fine overlay (stars, water) is repainted into
-// its cached canvas: its motion is gentle or rare, so half the backdrop's 30
-// frames a second looks the same and costs a fraction of the GPU.
-const sceneOverFPS = 15
+// its cached canvas while the page is on screen; covered or minimized it halves.
+const (
+	sceneOverFPS     = 30
+	sceneOverFPSIdle = 15
+)
 
 // sceneOver paints or updates the cached fine overlay of a scene and draws
 // it over r, with the scene's opacity.
-func (a *app) sceneOver(p *ui.Painter, r ui.Rect, style string, tint ui.Color, drift, bass, opacity float32, drops, leaves []float32, moving bool, now time.Time) {
+func (a *app) sceneOver(p *ui.Painter, r ui.Rect, style string, tint ui.Color, drift, bass, opacity float32, drops, leaves []float32, moving, live bool, now time.Time) {
 	bd := &a.backdropCache
 	ow, oh := int(r.W)+1, int(r.H)+1
 	if bd.over == nil || bd.overW != ow || bd.overH != oh {
 		bd.over, bd.overW, bd.overH, bd.overAt = ui.NewCanvas(ow, oh), ow, oh, time.Time{}
 	}
-	every := time.Second / sceneOverFPS
+	fps := sceneOverFPSIdle
+	if live {
+		fps = sceneOverFPS
+	}
+	every := time.Second / time.Duration(fps)
 	if bd.overAt.IsZero() || !moving || now.Sub(bd.overAt) >= every-2*time.Millisecond {
 		bd.overAt = now
 		bd.over.Draw(p, func(cp *ui.Painter) {
