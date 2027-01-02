@@ -18,6 +18,7 @@ type lyricClock struct {
 	shown  time.Duration
 	of     lyricSongKey // the song
 	before time.Duration
+	paused bool // last seen paused, for the step back on resuming
 }
 
 type lyricSongKey struct {
@@ -45,10 +46,26 @@ func (k *lyricClock) read(now time.Time, pos time.Duration, song lyricSongKey, p
 		return k.shown
 	}
 	dt := now.Sub(k.at)
+	if playing && k.paused && song == k.of && !k.at.IsZero() && dt > 0 {
+		// Back from a pause: the output can report a position a little
+		// behind where the lyrics were left while it wakes up. Hold the
+		// sweep there for those few milliseconds instead of snapping back,
+		// unless the listener really seeked back while paused.
+		k.paused = false
+		if pos < k.shown && k.shown-pos < lyricClockHold {
+			// wait for the output to catch up
+		} else {
+			k.shown = pos
+		}
+		k.at, k.of = now, song
+		return k.shown
+	}
 	switch {
 	case !playing || k.at.IsZero() || song != k.of || dt <= 0 || dt > 250*time.Millisecond:
+		k.paused = !playing
 		k.shown = pos
 	default:
+		k.paused = false
 		guess := k.shown + time.Duration(float64(dt)*max(speed, 0))
 		off := pos - guess
 		switch {

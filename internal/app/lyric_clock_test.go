@@ -82,3 +82,40 @@ func TestLyricClockPausedIsThePlayersPosition(t *testing.T) {
 		t.Fatalf("paused later: %v, want 5s", got)
 	}
 }
+
+// Resuming after a pause must not drag the sweep back a few milliseconds
+// while the audio output wakes up and catches up; a real seek back while
+// paused still follows.
+func TestLyricClockResumeDoesNotStepBack(t *testing.T) {
+	var k lyricClock
+	song := lyricSongKey{id: 4}
+	now := time.Unix(4000, 0)
+	const at = 5 * time.Second
+	if got := k.read(now, at, song, true, 1); got != at {
+		t.Fatalf("playing: %v, want %v", got, at)
+	}
+	now = now.Add(16 * time.Millisecond)
+	if got := k.read(now, at, song, false, 1); got != at {
+		t.Fatalf("paused: %v, want %v", got, at)
+	}
+	now = now.Add(2 * time.Second)
+	// The output reports itself just behind the point it paused at.
+	got := k.read(now, at-40*time.Millisecond, song, true, 1)
+	if got != at {
+		t.Fatalf("resumed: %v, want the sweep to stay at %v", got, at)
+	}
+	now = now.Add(16 * time.Millisecond)
+	got = k.read(now, at-24*time.Millisecond, song, true, 1)
+	if got < at {
+		t.Fatalf("next frame went back to %v from %v", got, at)
+	}
+	// Seeked back while paused, resuming follows at once.
+	now = now.Add(16 * time.Millisecond)
+	if got := k.read(now, at, song, false, 1); got != at {
+		t.Fatalf("paused again: %v, want %v", got, at)
+	}
+	now = now.Add(time.Second)
+	if got := k.read(now, 2*time.Second, song, true, 1); got != 2*time.Second {
+		t.Fatalf("after a paused seek: %v, want 2s", got)
+	}
+}

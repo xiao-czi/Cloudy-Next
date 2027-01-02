@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
@@ -673,7 +672,15 @@ func (a *app) anSurface(e ui.Element, s, basis float32) bool {
 	}
 	e.Radius(34*s).Shadow(0, 18*s, 48*s, 0, ui.RGBA(0, 0, 0, 0.22))
 	if a.settings.frosted(sceneAnalysis) {
-		e.Material(glass.Glass{Tint: ui.RGBA(255, 255, 255, 0.07), Basis: basis}).Border(1, white.Alpha(0.14))
+		// The analysis page is always dark, even when the app follows a
+		// light system theme. The glass plugin maps its regular material by
+		// the frame theme, so using it here painted pale grey cards over the
+		// dark backdrop; the pane's own dark glass with a deeper frost keeps
+		// frosted cards dark and blurred in both themes.
+		e.Material(barGlass{
+			dark: true, clear: 0, bend: 0, surface: true, translucent: true,
+			basis: basis, veil: [2]float32{0.24, 0.5}, frost: 8,
+		}).Border(1, white.Alpha(0.14))
 	} else {
 		e.Material(a.paneGlass(true, basis, sceneAnalysis))
 	}

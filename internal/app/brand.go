@@ -56,7 +56,7 @@ func (a *app) aboutCard(k *settingsKit) {
 	ui.Row(c).Padding(16, 20).Gap(14).AlignItems(ui.Center).Children(func() {
 		ui.Image(c, brandIcon()).Size(52, 52).Fit(ui.Cover).Shrink(0)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, mygo.App.Name()+" "+mygo.App.Version()).FontSize(14).FontWeight(700)
+			ui.Text(c, mygo.App.Name()+" "+versionLabel(mygo.App.Version())).FontSize(14).FontWeight(700)
 			ui.Text(c, "Cloudy Next 是 Cloudy 的非官方修改版，与网易云音乐官方无关。"+
 				"Cloudy 原作者：nya（github.com/nya-owo/cloudy），本体基于 egoist/mygo-cloudmusic，以 AGPL-3.0 开源。"+
 				"本项目的仓库是 github.com/xiao-czi/Cloudy-Next，安装包在 github.com/xiao-czi/Cloudy-Next/releases。"+

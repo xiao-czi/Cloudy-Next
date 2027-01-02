@@ -267,12 +267,15 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float
 		frame := backdropFrame
 		onScreen := !a.occluded.Load() && !a.deepHidden.Load()
 		if onScreen && a.win != nil {
-			onScreen = a.win.IsVisible() && !a.win.IsMinimized()
+			// The hide/minimize events maintain deepHidden; avoid also
+			// asking IsVisible each frame so a platform quirk can never
+			// drop a visible page into the idle frame rate.
+			onScreen = !a.win.IsMinimized()
 		}
 		if onScreen {
-			// The page is on screen: paint the backdrop at display pace and
-			// the fine overlay at 30 fps. Covered or minimized, both drop back
-			// to half that so the app stays quiet in the background.
+			// The page is on screen: paint the backdrop and its fine overlay
+			// at display pace. Covered or minimized, both drop back to half
+			// that so the app stays quiet in the background.
 			frame = backdropLiveFrame
 		}
 		var silk *silkInput
@@ -326,9 +329,9 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float
 		}
 		if fog && gpu && (scene.over != nil || scene.stars > 0) {
 			// Details too fine for the small background canvas, cached at DIP
-			// resolution and updated at 30 fps on screen (half that when the
-			// window is covered or minimized) rather than a full-resolution
-			// shader every frame.
+			// resolution and updated at display pace on screen (half that when
+			// the window is covered or minimized) rather than a full-resolution
+			// shader at a lower frame rate.
 			a.sceneOver(p, r, style, tint, float32(bd.drift), bass, opacity, drops, leaves, moving, onScreen, now)
 		} else if bd.over != nil {
 			bd.over, bd.overW, bd.overH, bd.overAt = nil, 0, 0, time.Time{}
@@ -342,8 +345,8 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color, opacity float
 // sceneOverFPS is how often the fine overlay (stars, water) is repainted into
 // its cached canvas while the page is on screen; covered or minimized it halves.
 const (
-	sceneOverFPS     = 30
-	sceneOverFPSIdle = 15
+	sceneOverFPS     = 60
+	sceneOverFPSIdle = 30
 )
 
 // sceneOver paints or updates the cached fine overlay of a scene and draws

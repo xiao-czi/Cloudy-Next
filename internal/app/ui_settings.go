@@ -899,12 +899,8 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 		})
 	}
 	k.group("播放方式", func() {
-		k.row("单击歌曲时", "替换列表：播放这首歌所在的整个列表；插播：这首歌插到正在播放的歌后面马上播放，原来的列表不变。搜索结果里的歌总是插播，页头的「播放全部」总是替换列表", func() {
-			i := int(b2f(s.ClickAdds))
-			if k.pick("click-adds", "单击歌曲时", &i, "替换列表", "插播") {
-				s.ClickAdds = i == 1
-				a.changed()
-			}
+		k.row("点击歌曲直接插播", "开启后，点击任意歌曲都会把它插到当前播放歌曲的后面并立即切到这首歌播放，原来的待播列表保持不变；关闭后，点击歌曲会替换整个播放列表。页头的「播放全部」始终替换当前列表，搜索结果里的歌始终插播", func() {
+			k.toggle("click-adds", "点击歌曲直接插播", &s.ClickAdds, false, nil)
 		})
 		// How long is left is the row's value; set none, what it does is
 		// its description.
@@ -1475,7 +1471,7 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 func (a *app) settingsAboutPage(k *settingsKit) {
 	s := &a.settings
 	k.group("软件信息", func() {
-		k.block("软件信息 版本 源码 下载 原作者 开源 仓库 "+mygo.App.Version(), func() { a.aboutCard(k) })
+		k.block("软件信息 版本 源码 下载 原作者 开源 仓库 "+versionLabel(mygo.App.Version()), func() { a.aboutCard(k) })
 	})
 	if a.updates {
 		k.group("更新", func() {
@@ -1496,7 +1492,7 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 			// The channel and the download source are not offered: one is
 			// stable, the other checks GitHub and falls back to its mirrors on
 			// its own (the user, 2026-12-06).
-			k.rowOf(settingRow{label: "当前版本 " + mygo.App.Version(), desc: "检查更新需要能连接至 GitHub", note: true}, func() {
+			k.rowOf(settingRow{label: "当前版本 " + versionLabel(mygo.App.Version()), desc: "检查更新需要能连接至 GitHub", note: true}, func() {
 				if k.button("check-updates", "检查更新", nil, false, false).Clicked() {
 					a.checkForUpdates()
 				}

@@ -19,7 +19,7 @@ func (a *app) updateDialog(c *ui.Context) {
 		panel.Width(440).TextColor(ink.text)
 		current := ""
 		if v := mygo.App.Version(); v != "" {
-			current = "当前版本 " + v
+			current = "当前版本 " + versionLabel(v)
 		}
 		title, sub := "已是最新版本", current
 		switch {

@@ -48,6 +48,15 @@ var appVersion = func() string { return mygo.App.Version() }
 // isPreview reports whether version is one of the previews.
 func isPreview(version string) bool { return strings.Contains(version, "-preview.") }
 
+// versionLabel is the version as the about and update pages show it:
+// 2.4.1-beta.3 reads as 2.4.1 beta 3.
+func versionLabel(version string) string {
+	if i := strings.LastIndex(version, "-beta."); i >= 0 {
+		return version[:i] + " beta " + version[i+len("-beta."):]
+	}
+	return version
+}
+
 // releaseTag is the tag of the release on GitHub of version.
 func releaseTag(version string) string {
 	version = strings.TrimPrefix(version, "v")

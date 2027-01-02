@@ -70,3 +70,25 @@ func TestClickOnSearchedSongQueuesTheList(t *testing.T) {
 		t.Errorf("queue of %d, playing %v", len(q), a.pl.Current())
 	}
 }
+
+// With click-adds on, a clicked song is inserted right after the current
+// song and starts playing, without replacing the upcoming queue.
+func TestClickAddsPlaysPickedSongNext(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.ClickAdds = true
+	a.pl.Cue([]netease.Track{{ID: 1, Name: "一", LocalPath: "a.mp3"}, {ID: 2, Name: "二", LocalPath: "b.mp3"}})
+	picked := netease.Track{ID: 9, Name: "插播", LocalPath: "x.mp3"}
+	a.playPicked([]netease.Track{picked}, 0)
+	order, at := a.pl.PlayOrder()
+	ids := make([]int64, 0, len(order))
+	for _, k := range order {
+		ids = append(ids, a.pl.Queue()[k].ID)
+	}
+	if len(ids) != 3 || ids[0] != 1 || ids[1] != 9 || ids[2] != 2 || at != 1 {
+		t.Fatalf("queue order %v at %d, want [1 9 2] at 1", ids, at)
+	}
+	if cur := a.pl.Current(); cur == nil || cur.ID != 9 {
+		t.Fatalf("current song %v, want picked song 9", cur)
+	}
+}

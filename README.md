@@ -25,6 +25,7 @@ Cloudy Next 是 [nya-owo/cloudy](https://github.com/nya-owo/cloudy) 的非官方
 - **丝滑歌词**：卡拉OK扫光、拉丁字母逐字、逐词高亮三档逐字效果可选，另有柔光、折行、间奏三点等细节；没有逐字时间的整行歌词按句内节奏点亮。
 - **桌面歌词与任务栏歌词**：桌面歌词支持横排 / 竖排、多种胶囊样式、配色与字体、锁定和全屏显示；Windows 任务栏歌词可显示在任务栏空白处，支持悬停控制、滚轮调音量、右键托盘菜单、暂停后常驻和自动守护，不再因资源管理器或布局扫描波动而消失。
 - **播放与音效**：支持标准到超清母带音质、音量均衡、9 种音效与 10 段均衡器、8D / 360° 环绕、智能音效和情绪调音；歌曲过渡支持关闭、淡入淡出和基于内置节拍模型的智能混音。
+- **点击歌曲直接插播**：设置 › 播放页 › 播放方式里的「点击歌曲直接插播」全局开关开启后，点击任意歌曲都会把它插到当前播放歌曲的后面并立即切到这首歌播放，原来的待播列表保持不变；关闭后点击歌曲会替换整个播放列表。
 - **误点恢复与倍速**：误点上一首 / 下一首后 15 秒内按另一个方向可回到原曲并接着原进度；播放页按住 `→` 超过 0.3 秒可 2 倍速播放，短按仍是快进 5 秒（可在设置 › 播放页 › 操作关闭）。
 - **全屏与快捷键**：F11 在任意页面切换窗口全屏，Esc 退出；全局快捷键支持「再听一遍」等操作，每一项都能自定义录制。
 - **歌词视频导出**：可把正在播放的歌词录成视频，也可导出透明 MOV 桌面歌词视频。
@@ -57,22 +58,22 @@ Cloudy Next 是 [nya-owo/cloudy](https://github.com/nya-owo/cloudy) 的非官方
 
 ## 下载
 
-发布文件统一放在 [Releases](https://github.com/xiao-czi/Cloudy-Next/releases)（当前版本号：`2.4.0`）。
+发布文件统一放在 [Releases](https://github.com/xiao-czi/Cloudy-Next/releases)（当前版本号：`2.4.1 beta 3`）。
 
 | 平台 | 架构 | 文件 |
 | --- | --- | --- |
-| Windows 统一安装器 | 自动识别 amd64 / arm64 | `Cloudy-2.4.0-windows-modern-setup-universal.exe` |
-| Windows 安装版 | amd64 / arm64 | `Cloudy-2.4.0-<arch>-windows-setup.exe` |
-| Windows 便携版 | amd64 / arm64 | `Cloudy-2.4.0-<arch>-windows-portable.exe` |
-| Windows 更新包 | amd64 / arm64 | `cloudy-next-2.4.0-windows-<arch>.tar.gz` |
-| Linux | amd64 / arm64 | `Cloudy-2.4.0-<arch>-linux.deb`、`cloudy-next-2.4.0-linux-<arch>.tar.gz` |
-| macOS | amd64 / arm64 | `Cloudy-2.4.0-<arch>-macos.dmg`、`cloudy-next-2.4.0-darwin-<arch>.tar.gz` |
+| Windows 统一安装器 | 自动识别 amd64 / arm64 | `Cloudy-2.4.1-beta.3-windows-modern-setup-universal.exe` |
+| Windows 安装版 | amd64 / arm64 | `Cloudy-2.4.1-beta.3-<arch>-windows-setup.exe` |
+| Windows 便携版 | amd64 / arm64 | `Cloudy-2.4.1-beta.3-<arch>-windows-portable.exe` |
+| Windows 更新包 | amd64 / arm64 | `cloudy-next-2.4.1-beta.3-windows-<arch>.tar.gz` |
+| Linux | amd64 / arm64 | `Cloudy-2.4.1-beta.3-<arch>-linux.deb`、`cloudy-next-2.4.1-beta.3-linux-<arch>.tar.gz` |
+| macOS | amd64 / arm64 | `Cloudy-2.4.1-beta.3-<arch>-macos.dmg`、`cloudy-next-2.4.1-beta.3-darwin-<arch>.tar.gz` |
 | 应用内更新 | 全平台 | 6 个 `update-<os>-<arch>.json` |
 | 其他 | — | `install.ps1`、`install.sh`、`SHA256SUMS` |
 
 ### Windows 统一安装器
 
-`Cloudy-2.4.0-windows-modern-setup-universal.exe` 是独立的玻璃风格安装程序：
+`Cloudy-2.4.1-beta.3-windows-modern-setup-universal.exe` 是独立的玻璃风格安装程序：
 
 - 没有标题栏、最小化和最大化按钮，右上角有浅色 / 深色切换胶囊（默认跟随系统）。
 - 自动识别 AMD64 / ARM64，并为对应架构安装程序与卸载程序。
