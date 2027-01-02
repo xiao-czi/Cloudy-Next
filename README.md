@@ -58,22 +58,22 @@ Cloudy Next 是 [nya-owo/cloudy](https://github.com/nya-owo/cloudy) 的非官方
 
 ## 下载
 
-发布文件统一放在 [Releases](https://github.com/xiao-czi/Cloudy-Next/releases)（当前版本号：`2.4.1 beta 3`）。
+发布文件统一放在 [Releases](https://github.com/xiao-czi/Cloudy-Next/releases)（当前版本号：`2.4.1`）。
 
 | 平台 | 架构 | 文件 |
 | --- | --- | --- |
-| Windows 统一安装器 | 自动识别 amd64 / arm64 | `Cloudy-2.4.1-beta.3-windows-modern-setup-universal.exe` |
-| Windows 安装版 | amd64 / arm64 | `Cloudy-2.4.1-beta.3-<arch>-windows-setup.exe` |
-| Windows 便携版 | amd64 / arm64 | `Cloudy-2.4.1-beta.3-<arch>-windows-portable.exe` |
-| Windows 更新包 | amd64 / arm64 | `cloudy-next-2.4.1-beta.3-windows-<arch>.tar.gz` |
-| Linux | amd64 / arm64 | `Cloudy-2.4.1-beta.3-<arch>-linux.deb`、`cloudy-next-2.4.1-beta.3-linux-<arch>.tar.gz` |
-| macOS | amd64 / arm64 | `Cloudy-2.4.1-beta.3-<arch>-macos.dmg`、`cloudy-next-2.4.1-beta.3-darwin-<arch>.tar.gz` |
+| Windows 统一安装器 | 自动识别 amd64 / arm64 | `Cloudy-2.4.1-windows-modern-setup-universal.exe` |
+| Windows 安装版 | amd64 / arm64 | `Cloudy-2.4.1-<arch>-windows-setup.exe` |
+| Windows 便携版 | amd64 / arm64 | `Cloudy-2.4.1-<arch>-windows-portable.exe` |
+| Windows 更新包 | amd64 / arm64 | `cloudy-next-2.4.1-windows-<arch>.tar.gz` |
+| Linux | amd64 / arm64 | `Cloudy-2.4.1-<arch>-linux.deb`、`cloudy-next-2.4.1-linux-<arch>.tar.gz` |
+| macOS | amd64 / arm64 | `Cloudy-2.4.1-<arch>-macos.dmg`、`cloudy-next-2.4.1-darwin-<arch>.tar.gz` |
 | 应用内更新 | 全平台 | 6 个 `update-<os>-<arch>.json` |
 | 其他 | — | `install.ps1`、`install.sh`、`SHA256SUMS` |
 
 ### Windows 统一安装器
 
-`Cloudy-2.4.1-beta.3-windows-modern-setup-universal.exe` 是独立的玻璃风格安装程序：
+`Cloudy-2.4.1-windows-modern-setup-universal.exe` 是独立的玻璃风格安装程序：
 
 - 没有标题栏、最小化和最大化按钮，右上角有浅色 / 深色切换胶囊（默认跟随系统）。
 - 自动识别 AMD64 / ARM64，并为对应架构安装程序与卸载程序。
